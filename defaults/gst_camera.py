@@ -621,12 +621,44 @@ def build_pipeline(backend, node=None, display=None):
     else:
         src = (f"pipewiresrc path={node}" if node else "pipewiresrc") + " do-timestamp=true"
     desc = (
-        f"{src} ! videoconvert ! videoscale ! videorate ! "
+        f"{src.replace(' do-timestamp', ' name=capsrc do-timestamp', 1)} ! "
+        f"videoconvert name=conv ! videoscale name=scale ! videorate ! "
         f"video/x-raw,format=YUY2,width={WIDTH},height={HEIGHT},framerate={FPS}/1 ! "
         f"appsink name=asink emit-signals=true max-buffers=4 drop=true sync=false"
     )
     log.info(f"Pipeline ({backend}): " + desc)
-    return Gst.parse_launch(desc)
+    pipe = Gst.parse_launch(desc)
+    # BoneCast #5 : videoconvert et videoscale tournent sur UN cœur par défaut.
+    # Tous les cœurs = ~4× plus vite (mesuré : 240 → 1050 img/s pour
+    # 1920×1200 BGRx → 1280×720 YUY2). Propriété absente des vieux GStreamer :
+    # on ne la pose que si elle existe.
+    for name in ("conv", "scale"):
+        el = pipe.get_by_name(name)
+        if el is not None and el.find_property("n-threads") is not None:
+            el.set_property("n-threads", 0)
+    return pipe
+
+
+def watch_source_rate(pipe, log_every=10.0):
+    """Compte les images réellement LIVRÉES par la source (gamescope/X), avant
+    que videorate ne les duplique pour tenir la cadence. C'est le chiffre qui
+    dit si un live saccadé manque d'images à la capture (BoneCast #5 : 60 i/s
+    envoyées, ~8 différentes)."""
+    src = pipe.get_by_name("capsrc")
+    pad = src.get_static_pad("src") if src is not None else None
+    if pad is None:
+        return
+    st = {"n": 0, "t": time.monotonic()}
+
+    def probe(_pad, _info):
+        st["n"] += 1
+        now = time.monotonic()
+        if now - st["t"] >= log_every:
+            log.info(f"capture : {st['n']} images reçues de la source en "
+                     f"{now - st['t']:.0f} s ({st['n'] / (now - st['t']):.1f}/s)")
+            st["n"], st["t"] = 0, now
+        return Gst.PadProbeReturn.OK
+    pad.add_probe(Gst.PadProbeType.BUFFER, probe)
 
 
 def run_backend(backend, node, display):
@@ -636,6 +668,7 @@ def run_backend(backend, node, display):
     loop = GLib.MainLoop()
     ok = {"value": True}
     pipe = build_pipeline(backend, node=node, display=display)
+    watch_source_rate(pipe)
     CUR["pipe"] = pipe
     with _cap_lock:
         CAP.update(live=True, gen=CAP["gen"] + 1, loop=loop, node=node,
