@@ -12,16 +12,21 @@ os.environ["GDK_BACKEND"] = "x11"  # window X11 sous XWayland → XID + atome se
 
 import gi
 gi.require_version("Gtk", "3.0")
-# WebKitGTK 4.1 (libsoup 3) d'abord, 4.0 (libsoup 2) en repli : même API GTK 3,
-# et certaines distributions n'en livrent qu'une (BoneCast #5).
-for _wk in ("4.1", "4.0"):
-    try:
-        gi.require_version("WebKit2", _wk)
-        break
-    except ValueError:
-        continue
 gi.require_version("Gdk", "3.0")
-from gi.repository import Gtk, WebKit2, Gdk, GLib
+from gi.repository import Gtk, Gdk, GLib
+
+# WebKitGTK 4.1 (libsoup 3) d'abord, 4.0 (libsoup 2) en repli : même API GTK 3.
+# SteamOS n'en livre AUCUN (BoneCast #5) : le chat passe alors par le rendu
+# GTK/Cairo de cairo_chat.py. BONECAST_CHAT_RENDERER=cairo le force (essais).
+WebKit2 = None
+if os.environ.get("BONECAST_CHAT_RENDERER") != "cairo":
+    for _wk in ("4.1", "4.0"):
+        try:
+            gi.require_version("WebKit2", _wk)
+            from gi.repository import WebKit2
+            break
+        except (ValueError, ImportError):
+            WebKit2 = None
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CHAT_HTML = os.path.join(HERE, "chat.html")
@@ -94,6 +99,13 @@ def main():
     init["platform"] = args.platform
     init["ytSource"] = args.yt_source
     init["stateUrl"] = "file://" + state_path
+
+    if WebKit2 is None:
+        sys.path.insert(0, HERE)
+        from cairo_chat import CairoChat
+        title = "BoneCast YouTube Chat" if args.platform == "youtube" else "BoneCast Twitch Chat"
+        CairoChat(init, state_dir, set_overlay_atom).run(title, args.yt_source)
+        return
 
     # Contexte WebKit à data dir PERSISTANT → le localStorage (réglages du
     # panneau ⚙ en desktop) survit aux relances.

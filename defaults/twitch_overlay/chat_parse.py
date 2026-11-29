@@ -1,0 +1,111 @@
+"""Décodage du chat Twitch pour le rendu Cairo (BoneCast #5).
+
+Aucune dépendance graphique : testable en CI. Mêmes règles que chat.html.
+"""
+import json
+import re
+import urllib.request
+
+UA = "Mozilla/5.0 BoneCast"
+
+EV_COLORS = {"follow": "#00c8af", "sub": "#9146ff", "gift": "#9146ff", "raid": "#ff7a45",
+             "bits": "#ffca28", "superchat": "#ffca28", "sticker": "#ffca28", "member": "#2ba640"}
+TW_SUBS = {"sub": "sub", "resub": "sub", "subgift": "gift", "submysterygift": "gift",
+           "giftpaidupgrade": "sub", "primepaidupgrade": "sub", "anongiftpaidupgrade": "sub",
+           "standardpayforward": "gift", "communitypayforward": "gift", "raid": "raid"}
+YT_COLORS = {"owner": "#ffd600", "moderator": "#5e84f1", "member": "#2ba640", "verified": "#aaaaaa"}
+DEFAULTS = {"opacity": 62, "fontSize": 13, "width": 360, "height": 460, "pos": "tr",
+            "badges": True, "thirdParty": True}
+
+
+def parse_tags(line):
+    tags = {}
+    if line.startswith("@"):
+        for kv in line[1:line.index(" ")].split(";"):
+            k, _, v = kv.partition("=")
+            if k:
+                tags[k] = v
+    return tags
+
+
+def unesc_tag(v):
+    return re.sub(r"\\(s|:|\\|r|n)",
+                  lambda m: {"s": " ", ":": ";", "\\": "\\", "r": "", "n": ""}[m.group(1)], v or "")
+
+
+def twitch_event(tags, rest):
+    un = re.match(r"^:[^ ]+ USERNOTICE #[^ ]+(?: :([\s\S]*))?$", rest)
+    if un:
+        kind = TW_SUBS.get(tags.get("msg-id"))
+        if not kind:
+            return None
+        # Un cadeau à la communauté est suivi d'un subgift par destinataire :
+        # la carte récapitulative suffit.
+        if tags.get("msg-id") == "subgift" and tags.get("msg-param-community-gift-id"):
+            return None
+        return {"kind": kind, "head": unesc_tag(tags.get("system-msg")),
+                "text": un.group(1) or "", "emotes": tags.get("emotes")}
+    pm = re.match(r"^:([^!]+)![^ ]+ PRIVMSG #[^ ]+ :([\s\S]*)$", rest)
+    try:
+        bits = int(tags.get("bits") or 0)
+    except ValueError:
+        bits = 0
+    if pm and bits > 0:
+        name = tags.get("display-name") or pm.group(1)
+        return {"kind": "bits", "head": f"{name} — {bits} bits", "text": pm.group(2),
+                "emotes": tags.get("emotes")}
+    return None
+
+
+def text_parts(text, emotes_tag, emote_map, third_party):
+    """Texte → parts : emotes natives (positions en codepoints), puis emotes
+    tierces par mot, le reste en texte."""
+    marks = [None] * len(text)
+    for part in (emotes_tag or "").split("/"):
+        eid, _, ranges = part.partition(":")
+        for r in ranges.split(",") if ranges else []:
+            a, _, b = r.partition("-")
+            if a.isdigit() and b.isdigit() and int(a) < len(text):
+                a, b = int(a), min(int(b), len(text) - 1)
+                marks[a] = (eid, b)
+                for k in range(a + 1, b + 1):
+                    marks[k] = "skip"
+    parts, i = [], 0
+    while i < len(text):
+        mk = marks[i]
+        if mk and mk != "skip":
+            parts.append(("i", f"https://static-cdn.jtvnw.net/emoticons/v2/{mk[0]}/default/dark/1.0",
+                          text[i:mk[1] + 1], 1.6))
+            i = mk[1] + 1
+            continue
+        j = i
+        while j < len(text) and text[j] != " " and not (marks[j] and marks[j] != "skip"):
+            j += 1
+        word = text[i:j]
+        if word:
+            if third_party and word in emote_map:
+                parts.append(("i", emote_map[word], word, 1.6))
+            else:
+                parts.append(("t", word, None, False))
+        k = j
+        while k < len(text) and text[k] == " ":
+            k += 1
+        if k > j:
+            parts.append(("t", " " * (k - j), None, False))
+        i = k
+    return parts
+
+
+def hex_rgb(c, fallback=(0.72, 0.64, 1.0)):
+    if isinstance(c, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", c):
+        return tuple(int(c[i:i + 2], 16) / 255 for i in (1, 3, 5))
+    return fallback
+
+
+def _get_json(url):
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": UA})
+        with urllib.request.urlopen(req, timeout=10) as r:
+            return json.loads(r.read().decode("utf-8"))
+    except Exception:
+        return None

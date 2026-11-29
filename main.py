@@ -1529,10 +1529,10 @@ class Plugin:
 
     @classmethod
     async def _overlay_python_hint(cls):
-        """None si /usr/bin/python3 a GTK 3, WebKitGTK (4.1 ou 4.0) et libX11
-        (requis par l'overlay du chat), sinon le hint d'install pour cet OS.
-        L'atome gamescope passe par libX11 en ctypes : python-xlib, absent de
-        SteamOS, n'est plus nécessaire (BoneCast #5)."""
+        """None si /usr/bin/python3 peut afficher l'overlay du chat, sinon le
+        hint d'install pour cet OS. Il faut GTK 3 et libX11, plus WebKitGTK
+        (4.1 ou 4.0) ou, à défaut, Pango, GdkPixbuf et pycairo pour le rendu
+        Cairo (SteamOS n'a aucun WebKitGTK, BoneCast #5)."""
         if cls._overlay_py_ok:
             return None
         from asyncio import create_subprocess_exec
@@ -1549,7 +1549,12 @@ class Plugin:
                 "for v in ('4.1','4.0'):\n"
                 "  try: gi.require_version('WebKit2',v); wk=True; break\n"
                 "  except Exception: pass\n"
-                "if not wk: miss.append('WebKitGTK (WebKit2 4.1 or 4.0)')\n"
+                "if not wk:\n"
+                "  for n,v in (('Pango','1.0'),('PangoCairo','1.0'),('GdkPixbuf','2.0')):\n"
+                "    try: gi.require_version(n,v)\n"
+                "    except Exception: miss.append(n+' '+v)\n"
+                "  try: import cairo\n"
+                "  except Exception: miss.append('pycairo')\n"
                 "try: ctypes.cdll.LoadLibrary('libX11.so.6')\n"
                 "except Exception: miss.append('libX11')\n"
                 "print(', '.join(miss))",
@@ -1563,9 +1568,9 @@ class Plugin:
             return None
         logger.info(f"[overlay] modules manquants : {missing}")
         return (f"Chat overlay needs {missing}: "
-                + cls._pkg_hint("python-gobject webkit2gtk-4.1",
-                                "python3-gobject webkit2gtk4.1",
-                                "python3-gi gir1.2-webkit2-4.1"))
+                + cls._pkg_hint("python-gobject python-cairo",
+                                "python3-gobject python3-cairo",
+                                "python3-gi python3-gi-cairo gir1.2-gtk-3.0"))
 
     @classmethod
     async def _gst_python_hint(cls):
