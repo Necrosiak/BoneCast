@@ -766,6 +766,11 @@ function ChatSection({ platform }: { platform: "twitch" | "youtube" }) {
             description={channelSet ? t("overlay_desc") : t("overlay_need_channel")}
             checked={overlayOn} onChange={toggleOverlay} disabled={!channelSet || !!otherOverlay} bottomSeparator="none" />
         </PanelSectionRow>
+        <PanelSectionRow>
+          <ToggleField label={t("overlay_with_live")} description={t("overlay_with_live_desc")}
+            checked={!!ov.withLive} onChange={(v: boolean) => pushOv({ withLive: v })}
+            disabled={!channelSet} bottomSeparator="none" />
+        </PanelSectionRow>
         {overlayOn && (
           <>
             <PanelSectionRow>

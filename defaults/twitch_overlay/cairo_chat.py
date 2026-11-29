@@ -40,7 +40,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from chat_parse import UA  # noqa: E402
 MAX_ENTRIES = 180
 from chat_parse import (EV_COLORS, YT_COLORS, DEFAULTS, parse_tags, twitch_event,  # noqa: E402
-                        text_parts, hex_rgb, _get_json)
+                        text_parts, hex_rgb, _get_json, display_scale)
 
 # ── Images (emotes, badges), chargées hors du thread GTK ─────────────────────
 class Images:
@@ -403,6 +403,10 @@ class CairoChat:
         cr.paint()
         cr.set_operator(cairo.OPERATOR_OVER)
         aw, ah = self.area.get_allocated_width(), self.area.get_allocated_height()
+        # #6 : tout le dessin à l'échelle de l'écran (TV 4K = ×2,7).
+        scale = display_scale(aw, ah)
+        cr.scale(scale, scale)
+        aw, ah = aw / scale, ah / scale
         c = self.cfg
         bw = max(200, min(int(c["width"]), aw - 48))
         bh = max(160, min(int(c["height"]), ah - 48))

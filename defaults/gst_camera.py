@@ -349,6 +349,11 @@ def start_metronome():
         # Échéances absolues : un sleep(period) après chaque écriture dériverait
         # d'autant que dure l'écriture (1,8 Mo par image).
         nxt = time.monotonic()
+        # BoneCast #5/#10 : ce que ffmpeg reçoit VRAIMENT. Images écrites,
+        # dont combien de nouvelles (pas la répétition de la précédente), et
+        # temps passé dans l'écriture : une écriture longue = ffmpeg ne lit
+        # pas assez vite et le tuyau est plein.
+        st = {"t": time.monotonic(), "n": 0, "new": 0, "w": 0.0, "wmax": 0.0, "prev": None}
         while True:
             nxt += period
             delay = nxt - time.monotonic()
@@ -358,7 +363,21 @@ def start_metronome():
                 nxt = time.monotonic()       # en retard : on repart, sans rafale
             try:
                 frame = (BRB["frame"] or PAUSE_FRAME) if BRB["on"] else LAST["frame"]
+                t0 = time.monotonic()
                 write_frame(OUT_FD, frame)
+                t1 = time.monotonic()
+                st["n"] += 1
+                st["new"] += frame is not st["prev"]
+                st["prev"] = frame
+                st["w"] += t1 - t0
+                st["wmax"] = max(st["wmax"], t1 - t0)
+                if t1 - st["t"] >= 10.0:
+                    dt = t1 - st["t"]
+                    log.info(f"envoi à ffmpeg : {st['n'] / dt:.1f} images/s dont "
+                             f"{st['new'] / dt:.1f} nouvelles, écriture "
+                             f"{1000 * st['w'] / max(1, st['n']):.1f} ms en moyenne "
+                             f"({1000 * st['wmax']:.0f} ms max)")
+                    st.update(t=t1, n=0, new=0, w=0.0, wmax=0.0)
             except BrokenPipeError:
                 graceful_exit("tuyau fermé par ffmpeg")
             except OSError:

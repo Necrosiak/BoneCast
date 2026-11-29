@@ -102,6 +102,16 @@ def hex_rgb(c, fallback=(0.72, 0.64, 1.0)):
     return fallback
 
 
+def display_scale(width, height):
+    """BoneCast #6 : réglages pensés pour le Steam Deck (1280×800). Sur un écran
+    plus grand (TV 4K), tout est agrandi d'autant, sans toucher aux réglages
+    enregistrés ; même règle que l'overlay vocal de Steamcord (#110)."""
+    try:
+        return max(1.0, min(6.0, min(float(width) / 1280.0, float(height) / 800.0)))
+    except (TypeError, ValueError, ZeroDivisionError):
+        return 1.0
+
+
 def _get_json(url):
     try:
         req = urllib.request.Request(url, headers={"User-Agent": UA})

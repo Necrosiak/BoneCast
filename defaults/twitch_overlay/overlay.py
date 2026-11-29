@@ -163,6 +163,14 @@ def main():
 
     wv = WebKit2.WebView(web_context=ctx, user_content_manager=ucm)
     wv.set_background_color(Gdk.RGBA(0, 0, 0, 0))
+    # #6 : la page est en pixels CSS du Steam Deck ; sur une TV 4K on zoome
+    # d'autant, sinon le chat est minuscule.
+    try:
+        sys.path.insert(0, HERE)
+        from chat_parse import display_scale
+        wv.set_zoom_level(display_scale(sw, sh))
+    except Exception as e:
+        print("[overlay] zoom KO:", e, flush=True)
     # file:// a besoin de pouvoir fetch les CDN emotes + WSS → autorise l'accès.
     s = wv.get_settings()
     s.set_property("allow-file-access-from-file-urls", True)

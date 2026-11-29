@@ -182,7 +182,8 @@ class Plugin:
     _stream_alert_seq = 0
     _TWITCH_INGEST = "rtmp://ingest.global-contribute.live-video.net/app"
     _OVERLAY_DEFAULTS = {"opacity": 62, "fontSize": 13, "width": 360,
-                         "height": 460, "pos": "tr", "badges": True, "thirdParty": True}
+                         "height": 460, "pos": "tr", "badges": True, "thirdParty": True,
+                         "withLive": False}
     _WATCH_DEFAULTS = {"streams": [], "layout": "corner_br", "scale": 1.0,
                        "opacity": 0.5, "max_fps": 30, "audio": "", "volume": 1.0}
     # ── Réglages du stream (par compte Steam) ────────────────────────────────
@@ -1247,6 +1248,7 @@ class Plugin:
     async def stop_overlay(cls):
         proc = cls._overlay_proc
         cls._overlay_proc = None
+        cls._overlay_auto = False                # fermé à la main = plus lié au live
         cls._overlay_platform = None
         if cls._follows_task is not None and not cls._follows_task.done():
             cls._follows_task.cancel()
@@ -1628,6 +1630,11 @@ class Plugin:
                     st[k] = settings[k]
         holder["stream"] = st
         cls._save_cfg(cfg)
+        # #8 : réglage micro changé pendant le live = appliqué tout de suite.
+        if isinstance(settings, dict) and settings.get("mic") is not None \
+                and cls._mic_active and cls._stream_proc is not None \
+                and cls._stream_proc.returncode is None:
+            await cls.set_mic_mute(not settings["mic"])
         return {"ok": True, "stream": st}
 
     # ── Pont audio Discord ───────────────────────────────────────────────────
@@ -2294,20 +2301,28 @@ class Plugin:
         # Horodatées à la RÉCEPTION : gamescope n'envoie une image que quand
         # l'écran change, et des horodatages « au compteur » comprimeraient le
         # temps (vidéo en avance sur le son) ; le filtre fps= comble ensuite.
-        args = ["ffmpeg", "-hide_banner", "-loglevel", "warning", "-fflags", "+genpts",
+        # -progress : ffmpeg écrit son état (images, vitesse, doublons) sur
+        # stdout ; _watch_progress en tire une ligne toutes les 10 s (#5/#10).
+        args = ["ffmpeg", "-hide_banner", "-loglevel", "warning", "-nostats",
+                "-progress", "pipe:1", "-fflags", "+genpts",
                 "-thread_queue_size", "512", "-use_wallclock_as_timestamps", "1",
                 "-f", "rawvideo", "-pix_fmt", "yuyv422", "-video_size", f"{cap_w}x{cap_h}",
                 "-framerate", str(cap_fps), "-i", "pipe:0",
                 "-thread_queue_size", "512", "-f", "pulse", "-i", mon]
         audio_idx = [1]                       # entrées audio à mixer (1 = jeu)
         nxt = 2
+        # Micro (#8) : branché à CHAQUE live dès qu'il existe, coupé au départ
+        # si le réglage est désactivé, pour pouvoir l'activer en direct.
+        # Avant, réglage désactivé = micro absent du live, et l'activer ensuite
+        # ne faisait rien avant le prochain live.
         mic_src = None
-        if st.get("mic"):
-            s = await cls._default_source()
-            if s and not s.startswith("@"):
-                mic_src = s
-                args += ["-thread_queue_size", "512", "-f", "pulse", "-i", mic_src]
-                audio_idx.append(nxt); nxt += 1
+        mic_idx = None
+        mic_on = bool(st.get("mic"))
+        s = await cls._default_source()
+        if s and not s.startswith("@"):
+            mic_src = s
+            args += ["-thread_queue_size", "512", "-f", "pulse", "-i", mic_src]
+            audio_idx.append(nxt); mic_idx = nxt; nxt += 1
         if discord_on and disc_mon:
             args += ["-thread_queue_size", "512", "-f", "pulse", "-i", disc_mon]
             audio_idx.append(nxt); nxt += 1
@@ -2380,10 +2395,19 @@ class Plugin:
         # Un seul graphe : vidéo (chaîne de l'encodeur, précédée de
         # l'incrustation webcam si elle est active) + audio.
         vi = args.index(VF)
+        # Micro coupé au départ : silence imposé par ffmpeg pendant les
+        # premières secondes, le temps que _discover_mic_so coupe le flux côté
+        # PulseAudio (sinon on entendrait le micro pendant ~1 s).
+        pre = ""
+        labels = [f"[{i}:a]" for i in audio_idx]
+        if mic_idx is not None and not mic_on:
+            pre = (f"[{mic_idx}:a]volume=volume='if(lt(t-startt,{cls._MIC_GUARD_S}),0,1)'"
+                   f":eval=frame[micg];")
+            labels[audio_idx.index(mic_idx)] = "[micg]"
         if len(audio_idx) == 1:
             agraph = "[1:a]aresample=async=1:first_pts=0[aout]"
         else:
-            mix = "".join(f"[{i}:a]" for i in audio_idx)
+            mix = pre + "".join(labels)
             agraph = (f"{mix}amix=inputs={len(audio_idx)}:duration=longest:dropout_transition=0[mx];"
                       f"[mx]aresample=async=1:first_pts=0[aout]")
         vgraph = (f"{cam_graph},{','.join(vf)}[vout]" if cam_graph
@@ -2410,7 +2434,7 @@ class Plugin:
             args += ["-f", "flv", cls._rtmp_target(ingest, key)]
         args += cam_out                        # 2e sortie : images d'aperçu de la webcam
         logger.info(f"[stream] encodeur={enc} {w or 'source'}x{h or ''}@{fps} "
-                    f"{vb}kbps mic={bool(mic_src)} discord={bool(discord_on and disc_mon)} "
+                    f"{vb}kbps mic={bool(mic_src)}{'' if mic_on or not mic_src else '(coupé)'} discord={bool(discord_on and disc_mon)} "
                     f"record={cls._record_path or '-'} record_only={record_only}")
         rfd, wfd = os.pipe()
         try:
@@ -2422,8 +2446,7 @@ class Plugin:
             await cls._start_camera_feeder(wfd, (cap_w, cap_h), cap_fps)
             os.close(rfd); os.close(wfd)
             rfd = wfd = None
-            create_task(stream_watcher(cls._stream_proc.stdout, prefix="[stream]",
-                                      secrets=(key,) if key else ()))
+            create_task(cls._watch_progress(cls._stream_proc.stdout))
             create_task(stream_watcher(cls._stream_proc.stderr, True, prefix="[stream]",
                                       secrets=(key,) if key else ()))
             create_task(cls._watch_stream_exit(cls._stream_proc))
@@ -2431,12 +2454,15 @@ class Plugin:
             cls._reset_mic_state()
             if mic_src:
                 cls._mic_active = True
+                cls._mic_muted = not mic_on
                 create_task(cls._discover_mic_so(mic_src, cls._stream_proc.pid))
             cls._stream_platform = want
             cls._stream_started = time()
             if cls._cam_preview_size and wc["preview"]:
                 await cls._start_cam_preview(wc)
             logger.info(f"[stream] démarré : {want}")
+            if not record_only:
+                create_task(cls._overlay_follow_live(want))
             return {"ok": True}
         except Exception as e:
             logger.warning(f"[stream] start failed: {e!r}")
@@ -2581,6 +2607,9 @@ class Plugin:
             cls._resume = None
             cls._resume_until_prev = 0.0
             logger.warning("[stream] fenêtre de reprise écoulée → live terminé")
+            if cls._overlay_auto:                # #9 : le live est bien fini
+                cls._overlay_auto = False
+                await cls.stop_overlay()
             if plat == "youtube":
                 await cls._yt_end_broadcast()
             cls._queue_stream_alert(plat)
@@ -2595,6 +2624,7 @@ class Plugin:
         src_idx = await cls._source_index(mic_src)
         if src_idx is None:
             logger.warning(f"[mic] source {mic_src} introuvable → mute live indispo")
+            await cls._mic_unmutable()
             return
         for _ in range(20):                    # ffmpeg met ~1 s à se connecter à Pulse
             if cls._stream_proc is None or cls._stream_proc.returncode is not None:
@@ -2618,6 +2648,91 @@ class Plugin:
                 logger.warning(f"[mic] discover: {e!r}")
             await sleep(0.4)
         logger.warning("[mic] source-output ffmpeg non trouvé → mute live indispo")
+        await cls._mic_unmutable()
+
+    _MIC_GUARD_S = 12      # > durée max de _discover_mic_so (20 × 0,4 s + pactl)
+
+    @classmethod
+    async def _mic_unmutable(cls):
+        """Le micro n'a pas pu être coupé côté PulseAudio. S'il devait l'être,
+        on arrête le live AVANT la fin du silence imposé par ffmpeg : jamais de
+        micro diffusé contre le réglage de l'utilisateur."""
+        cls._mic_active = False
+        if cls._mic_muted and cls._stream_proc is not None \
+                and cls._stream_proc.returncode is None:
+            logger.error("[mic] micro impossible à couper → live arrêté par sécurité")
+            plat = cls._stream_platform
+            await cls.stop_stream()
+            cls._queue_stream_alert(plat)
+
+    @classmethod
+    async def _watch_progress(cls, stream, every=10.0):
+        """Lit -progress de ffmpeg et en résume l'état toutes les `every` s :
+        images encodées par seconde, vitesse (1.00x = temps réel), images
+        doublées faute d'image neuve, images perdues. BoneCast #5/#10 : dit si
+        un live saccadé vient de ffmpeg (vitesse < 1x) ou de ce qu'il reçoit
+        (beaucoup de doublons)."""
+        if stream is None:
+            return
+        cur, last = {}, None
+        cls._stream_health = None
+        while True:
+            line = await stream.readline()
+            if not line:
+                break
+            k, _, v = line.decode(errors="ignore").strip().partition("=")
+            if k != "progress":
+                cur[k] = v
+                continue
+            now = time()
+
+            def num(key):
+                try:
+                    return float(cur.get(key, "").rstrip("x"))
+                except ValueError:
+                    return None
+            snap = {"t": now, "frame": num("frame"), "dup": num("dup_frames"),
+                    "drop": num("drop_frames"), "speed": num("speed")}
+            if last is None:
+                last = snap
+            elif now - last["t"] >= every or v == "end":
+                dt = max(0.001, now - last["t"])
+
+                def rate(key):
+                    a, b = snap[key], last[key]
+                    return None if a is None or b is None else (a - b) / dt
+                fps, dup, drop = rate("frame"), rate("dup"), rate("drop")
+                cls._stream_health = {"fps": fps, "dup": dup, "drop": drop,
+                                      "speed": snap["speed"], "at": now}
+                fmt = lambda x: "?" if x is None else f"{x:.1f}"
+                logger.info(f"[stream] ffmpeg : {fmt(fps)} images/s encodées, "
+                            f"vitesse {fmt(snap['speed'])}x, doublées {fmt(dup)}/s, "
+                            f"perdues {fmt(drop)}/s")
+                last = snap
+            cur = {}
+
+    _stream_health = None
+    _overlay_auto = False
+
+    @classmethod
+    async def _overlay_follow_live(cls, platform):
+        """#9 : réglage « suivre le live » = le chat s'affiche quand le live
+        démarre et disparaît quand il s'arrête. Un overlay déjà ouvert à la
+        main n'est jamais fermé par l'arrêt du live."""
+        if platform not in ("twitch", "youtube"):
+            return
+        try:
+            cfg = cls._load_cfg()
+            ov = {**cls._OVERLAY_DEFAULTS,
+                  **(cls._overlay_holder(cfg, platform).get("overlay") or {})}
+            if not ov.get("withLive"):
+                return
+            r = await cls.start_overlay(platform)
+            if r.get("ok") and not r.get("already"):
+                cls._overlay_auto = True
+                logger.info(f"[overlay] ouvert avec le live ({platform})")
+        except Exception as e:
+            logger.warning(f"[overlay] suivre le live : {e!r}")
 
     @classmethod
     async def set_mic_mute(cls, muted):
@@ -2796,6 +2911,9 @@ class Plugin:
         cls._resume_until_prev = 0.0
         was = cls._stream_platform or (resuming or {}).get("platform")
         rec = await cls._teardown_stream()
+        if cls._overlay_auto:
+            cls._overlay_auto = False
+            await cls.stop_overlay()
         if was == "youtube" and (cls._yt_cfg().get("oauth") or {}).get("access_token"):
             # « Arrêter » par erreur : le live YouTube reste ouvert le temps de
             # la fenêtre de reprise ; Démarrer le reprend, sinon il se termine.
