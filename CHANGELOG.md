@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.1 — 2026-11-29
+
+### Fixes
+
+- **Choppy lives on handhelds.** A live could reach Twitch at 60 FPS while only about 8 of those frames per second were new, the rest being copies: the screen capture converted and scaled each frame on a single CPU core. It now uses all cores (about 4× faster in our measurement), and the log records how many frames per second the screen capture really delivers, to pin down the cause if a live still stutters ([#5](https://github.com/Necrosiak/BoneCast/issues/5)).
+
 ## 0.8.0 — 2026-11-29
 
 ### New
