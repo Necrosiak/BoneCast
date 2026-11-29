@@ -49,6 +49,9 @@ jobs:
           $(pwd)/cli/decky plugin build $(pwd)
           unzip out/${{ github.event.repository.name }}.zip -d out/${{ github.event.repository.name }}
 
+      - name: Refuse new top-level files (in-plugin updater)
+        run: python3 .github/check_release_root.py out/${{ github.event.repository.name }}.zip .github/release-root.txt
+
       - name: Upload plugin
         uses: actions/upload-artifact@v4
         with:

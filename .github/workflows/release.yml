@@ -51,6 +51,9 @@ jobs:
         run: |
           $(pwd)/cli/decky plugin build $(pwd)
 
+      - name: Refuse new top-level files (in-plugin updater)
+        run: python3 .github/check_release_root.py out/${{ github.event.repository.name }}.zip .github/release-root.txt
+
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:

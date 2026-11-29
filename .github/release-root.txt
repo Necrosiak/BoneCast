@@ -1,0 +1,15 @@
+# Top-level entries of the release zip. The in-plugin updater cannot create new
+# ones (the plugin folder belongs to root): see check_release_root.py.
+# New modules go in twitch_overlay/ (BoneCast ships no py_modules/).
+LICENSE
+README.md
+bonecast_env.py
+dist/
+gst_camera.py
+main.py
+package.json
+plugin.json
+twitch_hls.py
+twitch_overlay/
+updater.py
+watch_overlay.py
