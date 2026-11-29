@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.0 — 2026-11-29
+
+### New
+
+- **The chat overlay works without WebKit**, which SteamOS doesn't ship. When WebKitGTK is missing, BoneCast draws the chat with GTK and Cairo instead, like the watch overlay: live Twitch chat, Twitch, 7TV, BTTV and FFZ emotes, cards for subs, gifts, raids, bits, new followers and YouTube Super Chats, the YouTube chat, and the settings from the Quick Access Menu. Systems with WebKitGTK keep the current overlay ([#5](https://github.com/Necrosiak/BoneCast/issues/5)).
+
 ## 0.7.2 — 2026-11-24
 
 ### Fixes
