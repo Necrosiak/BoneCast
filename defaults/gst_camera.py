@@ -28,7 +28,13 @@ from subprocess import getoutput, run, TimeoutExpired
 from gi import require_version  # type: ignore
 
 STDOUT_MODE = "--stdout" in sys.argv
-PROBE_MODE = "--probe-size" in sys.argv   # affiche la taille native de l'écran jeu, puis quitte
+PROBE_MODE = "--probe-size" in sys.argv
+# BoneCast #17 : avec la webcam, ffmpeg horodate l'image du jeu par son rang
+# (rang / cadence) et non plus à la lecture. Le métronome doit alors écrire
+# EXACTEMENT FPS images par seconde de temps réel : en retard, il rattrape
+# (jusqu'à 1 s) au lieu de sauter des images, sinon l'image prendrait de
+# l'avance sur le son.
+STEADY_MODE = "--steady" in sys.argv   # affiche la taille native de l'écran jeu, puis quitte
 OUT_FD = None
 if STDOUT_MODE:
     # La sortie standard ne transporte plus que des images : on la garde sur un
@@ -393,7 +399,7 @@ def start_metronome():
             delay = nxt - time.monotonic()
             if delay > 0:
                 time.sleep(delay)
-            else:
+            elif not STEADY_MODE or delay < -1.0:
                 nxt = time.monotonic()       # en retard : on repart, sans rafale
             try:
                 frame = (BRB["frame"] or PAUSE_FRAME) if BRB["on"] else LAST["frame"]

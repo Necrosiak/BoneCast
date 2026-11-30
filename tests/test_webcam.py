@@ -36,7 +36,7 @@ class WebcamTests(unittest.TestCase):
 
     def test_overlay_corners(self):
         g = Plugin._webcam_overlay(3, 1280, 720, "br", 25)
-        self.assertIn("[3:v]scale=320:-2", g)
+        self.assertIn("[3:v]setpts=PTS-STARTPTS,scale=320:-2", g)
         self.assertIn("x=W-w-18:y=H-h-18", g)
         self.assertIn("x=18:y=18", Plugin._webcam_overlay(3, 1280, 720, "tl", 25))
         self.assertIn("x=W-w-18:y=18", Plugin._webcam_overlay(3, 1280, 720, "tr", 25))

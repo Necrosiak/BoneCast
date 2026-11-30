@@ -1838,7 +1838,7 @@ class Plugin:
         return 1280, 720
 
     @classmethod
-    async def _start_camera_feeder(cls, out_fd, size=(1280, 720), fps=30):
+    async def _start_camera_feeder(cls, out_fd, size=(1280, 720), fps=30, steady=False):
         """Lance gst_camera.py --stdout : il capture l'écran gamescope et écrit
         les images brutes (YUY2 1280x720@30) dans `out_fd`, un tuyau dont ffmpeg
         lit l'autre bout. Plus de /dev/video42 : v4l2loopback n'est pas chargé
@@ -1849,6 +1849,7 @@ class Plugin:
         cls._camera_feeder = await create_subprocess_exec(
             sys_python(), str(cls._feeder_script()), "--stdout",
             "--size", f"{size[0]}x{size[1]}", "--fps", str(int(fps)),
+            *(["--steady"] if steady else []),
             env=cls._gst_environment(), stdin=DEVNULL, stdout=out_fd, stderr=PIPE)
         create_task(stream_watcher(cls._camera_feeder.stderr, True, prefix="[gstcam]"))
         return True
@@ -1978,8 +1979,10 @@ class Plugin:
         # Aperçu pour le streamer : une copie réduite à 15 i/s, en BGRA, sortie [pv].
         pv = (f",split=2[cam][cpv];[cpv]fps=15,scale={preview[0]}:{preview[1]},format=bgra[pv];"
               if preview else "[cam];")
-        return (f"[{idx}:v]scale={cw}:-2,format=yuv422p{zmq}{pv}"
-                f"[0:v]format=yuv422p[scr];"
+        # Horodatages ramenés à 0 des deux côtés (BoneCast #17) : l'image du
+        # jeu est horodatée par son rang, la webcam à la lecture.
+        return (f"[{idx}:v]setpts=PTS-STARTPTS,scale={cw}:-2,format=yuv422p{zmq}{pv}"
+                f"[0:v]setpts=PTS-STARTPTS,format=yuv422p[scr];"
                 f"[scr][cam]overlay@bccam=x={x}:y={y}:eof_action=pass:format=yuv422")
 
     @staticmethod
@@ -2398,14 +2401,31 @@ class Plugin:
         # -progress : ffmpeg écrit son état (images, vitesse, doublons) sur
         # stdout ; _watch_progress en tire une ligne toutes les 10 s (#5/#10).
         tq = await cls._input_queue()
+        # Webcam (#3) cherchée AVANT de construire la commande : BoneCast #17,
+        # mesuré le 30/11, avec la webcam l'image du jeu horodatée à la lecture
+        # tombait à ~2 images/s. Avec webcam, elle est donc horodatée par son
+        # rang (le métronome du feeder tient alors la cadence exacte, --steady)
+        # et la webcam est ouverte AVANT le son : ouverte après, son délai
+        # d'ouverture (~0,3 s) décalait le son par rapport à l'image.
+        wc = cls._webcam_cfg(cfg)
+        cam = cin = None
+        size = wc["size"]
+        if wc["on"]:
+            cam = cls._find_webcam()
+            cin = await cls._webcam_input(cam["dev"], cap_w * size // 100) if cam else None
+            if not cin:
+                # Pas de caméra : le live part quand même, sans incrustation.
+                logger.warning("[webcam] aucune caméra utilisable : live sans webcam")
+        steady = bool(cin)
         args = ["ffmpeg", "-hide_banner", "-loglevel", "warning", "-nostats",
                 "-progress", "pipe:1", "-fflags", "+genpts",
-                *tq, "-use_wallclock_as_timestamps", "1",
+                *tq, *([] if steady else ["-use_wallclock_as_timestamps", "1"]),
                 "-f", "rawvideo", "-pix_fmt", "yuyv422", "-video_size", f"{cap_w}x{cap_h}",
                 "-framerate", str(cap_fps), "-i", "pipe:0",
+                *(cin or []),
                 *tq, *cls._PULSE_IN, "-i", mon]
-        audio_idx = [1]                       # entrées audio à mixer (1 = jeu)
-        nxt = 2
+        audio_idx = [2 if cin else 1]         # entrées audio à mixer (son du jeu d'abord)
+        nxt = audio_idx[0] + 1
         # Micro (#8) : branché à CHAQUE live dès qu'il existe, coupé au départ
         # si le réglage est désactivé, pour pouvoir l'activer en direct.
         # Avant, réglage désactivé = micro absent du live, et l'activer ensuite
@@ -2425,39 +2445,29 @@ class Plugin:
         cam_out = []
         cls._cam_zmq_port = None
         cls._cam_preview_size = None
-        wc = cls._webcam_cfg(cfg)
-        if wc["on"]:
-            cam = cls._find_webcam()
-            size = wc["size"]
-            cin = await cls._webcam_input(cam["dev"], cap_w * size // 100) if cam else None
-            if cin:
-                args += cin
-                cls._cam_zmq_port = cls._free_port()
-                # Aperçu : toujours produit quand la webcam est active (petit,
-                # en mémoire) pour pouvoir l'afficher ou le retirer en direct.
-                mw, mh = (int(v) for v in cin[cin.index("-video_size") + 1].split("x"))
-                pw = 480
-                ph = max(2, int(round(pw * mh / max(1, mw) / 2)) * 2)
-                cls._cam_preview_size = (pw, ph)
-                pdir = Path(cls._cam_preview_dir())
-                pdir.mkdir(parents=True, exist_ok=True)
-                # L'image laissée par le live précédent DOIT partir : sans -y,
-                # ffmpeg refuse d'écraser un fichier existant et arrête tout
-                # (« already exists. Exiting. ») — le live/l'enregistrement
-                # s'arrêtait au bout d'une seconde (mesuré le 22/11).
-                cls._clear_cam_frame()
-                cam_out = ["-map", "[pv]", "-c:v", "rawvideo", "-pix_fmt", "bgra",
-                           "-f", "image2", "-update", "1", "-atomic_writing", "1",
-                           str(pdir / "frame.raw")]
-                cam_graph = cls._webcam_overlay(nxt, cap_w, cap_h,
-                                                wc["pos"], size, cls._cam_zmq_port,
-                                                (pw, ph))
-                logger.info(f"[webcam] {cam['name']} ({cam['dev']}) {' '.join(cin[-6:-2])} "
-                            f"coin={wc['pos']} {size}%")
-                nxt += 1
-            else:
-                # Pas de caméra : le live part quand même, sans incrustation.
-                logger.warning("[webcam] aucune caméra utilisable : live sans webcam")
+        if cin:
+            cls._cam_zmq_port = cls._free_port()
+            # Aperçu : toujours produit quand la webcam est active (petit,
+            # en mémoire) pour pouvoir l'afficher ou le retirer en direct.
+            mw, mh = (int(v) for v in cin[cin.index("-video_size") + 1].split("x"))
+            pw = 480
+            ph = max(2, int(round(pw * mh / max(1, mw) / 2)) * 2)
+            cls._cam_preview_size = (pw, ph)
+            pdir = Path(cls._cam_preview_dir())
+            pdir.mkdir(parents=True, exist_ok=True)
+            # L'image laissée par le live précédent DOIT partir : sans -y,
+            # ffmpeg refuse d'écraser un fichier existant et arrête tout
+            # (« already exists. Exiting. ») — le live/l'enregistrement
+            # s'arrêtait au bout d'une seconde (mesuré le 22/11).
+            cls._clear_cam_frame()
+            cam_out = ["-map", "[pv]", "-c:v", "rawvideo", "-pix_fmt", "bgra",
+                       "-f", "image2", "-update", "1", "-atomic_writing", "1",
+                       str(pdir / "frame.raw")]
+            cam_graph = cls._webcam_overlay(1, cap_w, cap_h,
+                                            wc["pos"], size, cls._cam_zmq_port,
+                                            (pw, ph))
+            logger.info(f"[webcam] {cam['name']} ({cam['dev']}) {' '.join(cin[-6:-2])} "
+                        f"coin={wc['pos']} {size}%")
         # Vidéo : encodeur matériel (NVENC/VAAPI) si dispo/choisi, sinon logiciel x264.
         VF = "\0vf"                            # emplacement du graphe, remplacé plus bas
         if enc == "nvenc":
@@ -2500,7 +2510,7 @@ class Plugin:
                    f":eval=frame[micg];")
             labels[audio_idx.index(mic_idx)] = "[micg]"
         if len(audio_idx) == 1:
-            agraph = "[1:a]aresample=async=1:first_pts=0[aout]"
+            agraph = f"[{audio_idx[0]}:a]aresample=async=1:first_pts=0[aout]"
         else:
             mix = pre + "".join(labels)
             agraph = (f"{mix}amix=inputs={len(audio_idx)}:duration=longest:dropout_transition=0[mx];"
@@ -2541,7 +2551,7 @@ class Plugin:
             # sinon ffmpeg ne verrait jamais la fin du flux.
             cls._stream_proc = await create_subprocess_exec(
                 *args, stdin=rfd, stdout=PIPE, stderr=PIPE, env=bcenv.user_env())
-            await cls._start_camera_feeder(wfd, (cap_w, cap_h), cap_fps)
+            await cls._start_camera_feeder(wfd, (cap_w, cap_h), cap_fps, steady=steady)
             os.close(rfd); os.close(wfd)
             rfd = wfd = None
             create_task(cls._watch_progress(cls._stream_proc.stdout))
