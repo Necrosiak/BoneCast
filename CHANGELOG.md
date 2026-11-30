@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.8.2 — 2026-11-30
+
+### Security
+
+- **Encrypted connection to Twitch and YouTube.** Lives now go out over RTMPS (port 443) instead of plain RTMP, so the stream key is never sent unencrypted. BoneCast falls back to RTMP only if the installed ffmpeg can't do TLS, and says so in the log. A custom server keeps the address you entered; the log warns when it is a plain `rtmp://` one ([#11](https://github.com/Necrosiak/BoneCast/issues/11)).
+- **Verified updates.** The in-plugin updater only installs the built `BoneCast.zip` of an official release, checks it against the SHA-256 checksum published with it, and refuses archives with unsafe paths or links. Releases are built with pinned GitHub Actions and tools, and carry a build provenance attestation ([#11](https://github.com/Necrosiak/BoneCast/issues/11)).
+- **Chat overlay hardening.** Chat text, emote names and image addresses are escaped and limited to HTTPS images, and the WebKit overlay no longer gets universal file access ([#11](https://github.com/Necrosiak/BoneCast/issues/11)).
+
+### New
+
+- **Only while live:** a new option opens the chat overlay when your live starts and closes it when it ends. An overlay you opened yourself stays open ([#9](https://github.com/Necrosiak/BoneCast/issues/9)).
+- **Live diagnostics:** every 10 seconds the log records how many new frames per second reach ffmpeg, how long each write takes, and ffmpeg's own speed, duplicated and dropped frames ([#5](https://github.com/Necrosiak/BoneCast/issues/5), [#10](https://github.com/Necrosiak/BoneCast/issues/10)).
+
+### Fixes
+
+- **Turning the microphone on during a live** now works without restarting the stream. The microphone is part of every live when one exists and starts muted when the option is off; if BoneCast can't mute it, the live stops instead of broadcasting it ([#8](https://github.com/Necrosiak/BoneCast/issues/8)).
+- **Chat overlay on large screens:** it is scaled to the screen size, so it is no longer tiny on a 4K TV ([#6](https://github.com/Necrosiak/BoneCast/issues/6)).
+- The README and repository description now mention the Steam Machine ([#12](https://github.com/Necrosiak/BoneCast/issues/12)).
+
 ## 0.8.1 — 2026-11-29
 
 ### Fixes

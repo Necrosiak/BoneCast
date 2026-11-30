@@ -6,7 +6,7 @@
 
 - **Clickable update notices** — open an update notice from Steam's notification center to see details in a controller-friendly dialog; failed updates link to the matching release.
 
-**Twitch and YouTube in Steam Gaming Mode** — a [Decky Loader](https://github.com/SteamDeckHomebrew/decky-loader) plugin for Steam Deck / Bazzite / SteamOS.
+**Twitch and YouTube in Steam Gaming Mode** — a [Decky Loader](https://github.com/SteamDeckHomebrew/decky-loader) plugin for Steam Deck / Steam Machine / Bazzite / SteamOS.
 
 🌍 **Languages:** **English** · [Français](docs/README.fr.md) · [Deutsch](docs/README.de.md) · [Español](docs/README.es.md) · [Italiano](docs/README.it.md) · [Português](docs/README.pt.md) · [Nederlands](docs/README.nl.md) · [Polski](docs/README.pl.md) · [Русский](docs/README.ru.md)
 
@@ -103,7 +103,7 @@ Feature requests and "it works!" reports on unusual setups are just as valuable.
 
 Created and maintained by **Necrosiak**. Part of the Necrosiak plugin suite for Steam Gaming Mode. Thanks to [dreemur-e](https://github.com/dreemur-e) for testing on the Steam Deck OLED, the YouTube ideas and the capture watchdog that ended the frozen picture ([#1](https://github.com/Necrosiak/BoneCast/issues/1)).
 
-Also thanks to [dreemur-e](https://github.com/dreemur-e) for the microphone, title and stutter reports ([#2](https://github.com/Necrosiak/BoneCast/issues/2), fixed in v0.5.9) and the TikTok idea that became custom RTMP ([#4](https://github.com/Necrosiak/BoneCast/issues/4), v0.6.0); to [numeraltrace](https://github.com/numeraltrace) for the webcam request ([#3](https://github.com/Necrosiak/BoneCast/issues/3), v0.7.0); and to [objectivecause](https://github.com/objectivecause) for testing the chat overlay on SteamOS with a Legion Go S ([#5](https://github.com/Necrosiak/BoneCast/issues/5), v0.7.1 and v0.7.2).
+Also thanks to [dreemur-e](https://github.com/dreemur-e) for the microphone, title and stutter reports ([#2](https://github.com/Necrosiak/BoneCast/issues/2), fixed in v0.5.9) and the TikTok idea that became custom RTMP ([#4](https://github.com/Necrosiak/BoneCast/issues/4), v0.6.0); to [numeraltrace](https://github.com/numeraltrace) for the webcam request ([#3](https://github.com/Necrosiak/BoneCast/issues/3), v0.7.0), the 4K, microphone, overlay and security reports and the Steam Machine testing ([#6](https://github.com/Necrosiak/BoneCast/issues/6), [#8](https://github.com/Necrosiak/BoneCast/issues/8), [#9](https://github.com/Necrosiak/BoneCast/issues/9), [#11](https://github.com/Necrosiak/BoneCast/issues/11), [#12](https://github.com/Necrosiak/BoneCast/issues/12), v0.8.2); [objectivecause](https://github.com/objectivecause) for testing the chat overlay on SteamOS with a Legion Go S and the stutter report ([#5](https://github.com/Necrosiak/BoneCast/issues/5), v0.7.1 to v0.8.2); and [lprencipe](https://github.com/lprencipe) for the ROG Xbox Ally X log ([#10](https://github.com/Necrosiak/BoneCast/issues/10)).
 
 ## AI disclaimer
 
