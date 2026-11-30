@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.8.4 — 2026-11-30
+
+### New
+
+- **The chat overlay speaks your language.** Its messages (connecting, emotes loaded, YouTube chat status, new followers) and its desktop options panel follow the language of the Quick Access Menu, in the nine languages BoneCast supports ([#14](https://github.com/Necrosiak/BoneCast/issues/14)).
+- **Two new chat positions:** a full-height bar on the left or right side of the screen, next to the four corners ([#14](https://github.com/Necrosiak/BoneCast/issues/14)).
+- **Border on or off:** a new switch removes the thin border around the chat ([#14](https://github.com/Necrosiak/BoneCast/issues/14)).
+- **Opacity down to 0%.** Opacity sets the chat's background only; at 0% the messages float over the game with no box, and the text keeps its shadow ([#14](https://github.com/Necrosiak/BoneCast/issues/14)).
+- **One folder per scene.** The custom pause screen now lives in `~/BoneCast/scenes/brb`. Files in the old `~/BoneCast-BRB` folder are moved there automatically the next time you go live; nothing is overwritten ([#15](https://github.com/Necrosiak/BoneCast/issues/15)).
+
+### Fixes
+
+- **"Only while live" now really follows the live.** With the option on, the chat opens when the live starts and closes when it ends, even if it was already open; turning the option on outside a live closes the chat right away, and the manual switch is greyed out ([#13](https://github.com/Necrosiak/BoneCast/issues/13)).
+
 ## 0.8.3 — 2026-11-30
 
 ### Fixes
