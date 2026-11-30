@@ -183,7 +183,9 @@ class Plugin:
     _TWITCH_INGEST = "rtmp://ingest.global-contribute.live-video.net/app"
     _OVERLAY_DEFAULTS = {"opacity": 62, "fontSize": 13, "width": 360,
                          "height": 460, "pos": "tr", "badges": True, "thirdParty": True,
-                         "withLive": False}
+                         "withLive": False, "border": True}
+    _OVERLAY_POS = ("tl", "tr", "bl", "br", "left", "right")   # left/right = barre (#14)
+    _UI_LOCALES = ("en", "fr", "de", "es", "it", "pt", "nl", "pl", "ru")
     _WATCH_DEFAULTS = {"streams": [], "layout": "corner_br", "scale": 1.0,
                        "opacity": 0.5, "max_fps": 30, "audio": "", "volume": 1.0}
     # ── Réglages du stream (par compte Steam) ────────────────────────────────
@@ -1066,6 +1068,7 @@ class Plugin:
         d = cls._overlay_state_dir(platform)
         os.makedirs(d, exist_ok=True)
         st = {**cls._OVERLAY_DEFAULTS, **(cls._overlay_holder(cfg, platform).get("overlay") or {})}
+        st["lang"] = cfg.get("ui_locale") if cfg.get("ui_locale") in cls._UI_LOCALES else "en"
         with open(os.path.join(d, "overlay_state.json"), "w") as f:
             dump(st, f)
 
@@ -1136,12 +1139,21 @@ class Plugin:
             cfg = cls._load_cfg()
             holder = cls._overlay_holder(cfg, platform)
             ov = {**cls._OVERLAY_DEFAULTS, **(holder.get("overlay") or {})}
+            was_with_live = bool(ov.get("withLive"))
             for k in cls._OVERLAY_DEFAULTS:
                 if isinstance(settings, dict) and settings.get(k) is not None:
                     ov[k] = settings[k]
+            if ov.get("pos") not in cls._OVERLAY_POS:
+                ov["pos"] = "tr"
+            try:
+                ov["opacity"] = max(0, min(95, int(ov["opacity"])))
+            except (TypeError, ValueError):
+                ov["opacity"] = cls._OVERLAY_DEFAULTS["opacity"]
             holder["overlay"] = ov
             cls._save_cfg(cfg)
             cls._write_overlay_state(cfg, platform)   # poll live par chat.html
+            if bool(ov.get("withLive")) != was_with_live:
+                await cls._overlay_apply_with_live(platform, bool(ov.get("withLive")))
             return {"ok": True, "overlay": ov}
         except Exception as e:
             return {"ok": False, "error": str(e)}
@@ -2803,10 +2815,29 @@ class Plugin:
     _overlay_auto = False
 
     @classmethod
+    def _live_platform(cls):
+        p = cls._stream_proc
+        if p is not None and p.returncode is None and cls._stream_platform in ("twitch", "youtube"):
+            return cls._stream_platform
+        return None
+
+    @classmethod
+    async def _overlay_apply_with_live(cls, platform, on):
+        """#13 : option activée = c'est le live qui pilote le chat. Hors live,
+        il se ferme tout de suite ; pendant un live, il s'ouvre."""
+        if not on:
+            cls._overlay_auto = False
+            return
+        if cls._live_platform() == platform:
+            await cls._overlay_follow_live(platform)
+        elif cls._overlay_proc is not None and cls._overlay_platform == platform:
+            await cls.stop_overlay()
+            logger.info("[overlay] « seulement pendant le live » : fermé hors live")
+
+    @classmethod
     async def _overlay_follow_live(cls, platform):
-        """#9 : réglage « suivre le live » = le chat s'affiche quand le live
-        démarre et disparaît quand il s'arrête. Un overlay déjà ouvert à la
-        main n'est jamais fermé par l'arrêt du live."""
+        """#9/#13 : option « seulement pendant le live » = le chat s'ouvre au
+        démarrage du live et se ferme à l'arrêt, même s'il était déjà ouvert."""
         if platform not in ("twitch", "youtube"):
             return
         try:
@@ -2816,11 +2847,26 @@ class Plugin:
             if not ov.get("withLive"):
                 return
             r = await cls.start_overlay(platform)
-            if r.get("ok") and not r.get("already"):
+            if r.get("ok"):
                 cls._overlay_auto = True
-                logger.info(f"[overlay] ouvert avec le live ({platform})")
+                logger.info(f"[overlay] piloté par le live ({platform})")
         except Exception as e:
             logger.warning(f"[overlay] suivre le live : {e!r}")
+
+    @classmethod
+    async def set_ui_locale(cls, locale="en"):
+        """Langue du QAM, reprise par les textes de l'overlay du chat (#14)."""
+        locale = locale if locale in cls._UI_LOCALES else "en"
+        cfg = cls._load_cfg()
+        if cfg.get("ui_locale") != locale:
+            cfg["ui_locale"] = locale
+            cls._save_cfg(cfg)
+            for plat in ("twitch", "youtube"):
+                try:
+                    cls._write_overlay_state(cfg, plat)
+                except Exception:
+                    pass
+        return {"ok": True, "locale": locale}
 
     @classmethod
     async def set_mic_mute(cls, muted):

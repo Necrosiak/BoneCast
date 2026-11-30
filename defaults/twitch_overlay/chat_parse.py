@@ -3,6 +3,7 @@
 Aucune dépendance graphique : testable en CI. Mêmes règles que chat.html.
 """
 import json
+import os
 import re
 import urllib.request
 
@@ -15,7 +16,38 @@ TW_SUBS = {"sub": "sub", "resub": "sub", "subgift": "gift", "submysterygift": "g
            "standardpayforward": "gift", "communitypayforward": "gift", "raid": "raid"}
 YT_COLORS = {"owner": "#ffd600", "moderator": "#5e84f1", "member": "#2ba640", "verified": "#aaaaaa"}
 DEFAULTS = {"opacity": 62, "fontSize": 13, "width": 360, "height": 460, "pos": "tr",
-            "badges": True, "thirdParty": True}
+            "badges": True, "thirdParty": True, "border": True, "lang": "en"}
+POSITIONS = ("tl", "tr", "bl", "br", "left", "right")   # left/right = barre pleine hauteur (#14)
+
+try:
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "overlay_i18n.json"),
+              encoding="utf-8") as _f:
+        I18N = json.load(_f)
+except Exception:
+    I18N = {}
+
+
+def tr(lang, key, **kw):
+    """Texte de l'overlay dans la langue du QAM (#14), anglais à défaut."""
+    table = I18N.get(lang) or I18N.get("en") or {}
+    text = table.get(key) or (I18N.get("en") or {}).get(key) or key
+    try:
+        return text.format(**kw)
+    except (KeyError, IndexError, ValueError):
+        return text
+
+
+def box_rect(pos, aw, ah, width, height, margin=24):
+    """Boîte du chat (x, y, l, h). left/right = barre sur toute la hauteur."""
+    pos = pos if pos in POSITIONS else "tr"
+    bw = max(200, min(int(width), aw - 2 * margin))
+    if pos in ("left", "right"):
+        bh = max(160, ah - 2 * margin)
+        return (margin if pos == "left" else aw - margin - bw), margin, bw, bh
+    bh = max(160, min(int(height), ah - 2 * margin))
+    bx = margin if pos[1] == "l" else aw - margin - bw
+    by = margin if pos[0] == "t" else ah - margin - bh
+    return bx, by, bw, bh
 
 
 def parse_tags(line):

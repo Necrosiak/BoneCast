@@ -40,7 +40,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from chat_parse import UA  # noqa: E402
 MAX_ENTRIES = 180
 from chat_parse import (EV_COLORS, YT_COLORS, DEFAULTS, parse_tags, twitch_event,  # noqa: E402
-                        text_parts, hex_rgb, _get_json, display_scale)
+                        text_parts, hex_rgb, _get_json, display_scale, tr, box_rect)
 
 # ── Images (emotes, badges), chargées hors du thread GTK ─────────────────────
 class Images:
@@ -155,6 +155,9 @@ class CairoChat:
         self.entries.append({"id": self.seq, "kind": kind, "parts": parts, "ev": ev})
         self.area.queue_draw()
 
+    def t(self, key, **kw):
+        return tr(self.cfg.get("lang") or "en", key, **kw)
+
     def sys(self, text):
         self.add("sys", [("t", text, None, False)])
 
@@ -239,7 +242,7 @@ class CairoChat:
                     if u:
                         add(e.get("name"), u if u.startswith("http") else "https:" + u)
         GLib.idle_add(self._set, "emotes", em)
-        GLib.idle_add(self.sys, f"emotes chargées : {len(em)}")
+        GLib.idle_add(self.sys, self.t("emotes", n=len(em)))
 
     def _set(self, attr, value):
         setattr(self, attr, value)
@@ -255,8 +258,8 @@ class CairoChat:
 
     def _yt_status(self, state):
         self.live = state == "live"
-        self.sys({"live": "chat YouTube connecté", "waiting": "en attente du live YouTube…"}
-                 .get(state, "reconnexion au chat YouTube…"))
+        self.sys({"live": self.t("yt_live"), "waiting": self.t("yt_waiting")}
+                 .get(state, self.t("yt_reconnect")))
         return False
 
     def _yt_push(self, msgs):
@@ -306,7 +309,7 @@ class CairoChat:
                         if e.get("id") not in self._known_follows:
                             self._known_follows.add(e.get("id"))
                             self.add("ev", [], {"kind": "follow",
-                                                "head": f"{e.get('name') or ''} is now following!"})
+                                                "head": self.t("follow", name=e.get("name") or "")})
             except Exception:
                 pass
         return True
@@ -408,21 +411,20 @@ class CairoChat:
         cr.scale(scale, scale)
         aw, ah = aw / scale, ah / scale
         c = self.cfg
-        bw = max(200, min(int(c["width"]), aw - 48))
-        bh = max(160, min(int(c["height"]), ah - 48))
-        pos = c["pos"] if c["pos"] in ("tl", "tr", "bl", "br") else "tr"
-        bx = 24 if pos[1] == "l" else aw - 24 - bw
-        by = 24 if pos[0] == "t" else ah - 24 - bh
-        op = max(0.1, min(0.95, float(c["opacity"]) / 100))
+        bx, by, bw, bh = box_rect(c["pos"], aw, ah, c["width"], c["height"])
+        op = max(0.0, min(0.95, float(c["opacity"]) / 100))
         fs = max(10, min(22, int(c["fontSize"])))
 
         # Boîte : verre sombre translucide, coins arrondis.
         self._rounded(cr, bx, by, bw, bh, 12)
         cr.set_source_rgba(18 / 255, 18 / 255, 24 / 255, op)
-        cr.fill_preserve()
-        cr.set_source_rgba(1, 1, 1, 0.08)
-        cr.set_line_width(1)
-        cr.stroke()
+        if c.get("border", True):                 # #14 : bordure au choix
+            cr.fill_preserve()
+            cr.set_source_rgba(1, 1, 1, 0.08)
+            cr.set_line_width(1)
+            cr.stroke()
+        else:
+            cr.fill()
 
         # En-tête : nom de la chaîne + pastille « en ligne ».
         hh = 28
@@ -430,7 +432,7 @@ class CairoChat:
         self._rounded(cr, bx, by, bw, bh, 12)
         cr.clip()
         cr.rectangle(bx, by, bw, hh)
-        cr.set_source_rgba(0, 0, 0, 0.25)
+        cr.set_source_rgba(0, 0, 0, min(0.25, op * 0.4))   # suit l'opacité (0 % = rien)
         cr.fill()
         cr.restore()
         title = "YouTube" if self.platform == "youtube" else (self.channel or "chat")
@@ -554,10 +556,10 @@ class CairoChat:
         GLib.timeout_add(1200, self.poll_files)
         if self.platform == "youtube":
             import yt_chat
-            self.sys(f"connexion au chat YouTube de {yt_source or '?'} …")
+            self.sys(self.t("connecting_yt", src=yt_source or "?"))
             yt_chat.YtChat(yt_source, self.yt_messages, self.yt_status).start()
         else:
-            self.sys(f"connexion au chat de #{self.channel} …")
+            self.sys(self.t("connecting", ch=self.channel))
             TwitchIrc(self.channel, self.on_irc_line, self.on_irc_state).start()
         win.show_all()
         Gtk.main()

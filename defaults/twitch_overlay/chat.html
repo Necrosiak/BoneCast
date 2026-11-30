@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <style>
-  :root { --op: 0.42; --fs: 13px; }
+  :root { --op: 0.42; --hop: 0.25; --fs: 13px; }
   html, body { margin: 0; height: 100%; background: transparent; overflow: hidden;
     font-family: "Motiva Sans", "Segoe UI", system-ui, sans-serif; -webkit-user-select: none; }
 
@@ -18,9 +18,11 @@
     color: #fff; box-sizing: border-box; overflow: hidden;
   }
   /* En-tête : titre + pastille live + bouton options. Zone de préhension (drag). */
+  #box.noborder { border-color: transparent; }
+  #box.clear { box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
   #hdr {
     display: flex; align-items: center; gap: 6px; padding: 7px 10px; cursor: move;
-    background: rgba(0,0,0,0.25); font-size: 12px; font-weight: 700; flex-shrink: 0;
+    background: rgba(0,0,0,var(--hop)); font-size: 12px; font-weight: 700; flex-shrink: 0;
   }
   #hdr .tw { color: #9146ff; }
   #chan { opacity: 0.85; font-weight: 600; }
@@ -77,23 +79,25 @@
     <div id="log"></div>
     <div id="grip"></div>
     <div id="opt">
-      <h4>Options</h4>
-      <label>Opacité <span id="vop"></span></label>
-      <input id="s-op" type="range" min="10" max="95" step="5">
-      <label>Taille du texte <span id="vfs"></span></label>
+      <h4 data-i18n="options">Options</h4>
+      <label><span data-i18n="opacity">Opacity</span> <span id="vop"></span></label>
+      <input id="s-op" type="range" min="0" max="95" step="5">
+      <label><span data-i18n="text_size">Text size</span> <span id="vfs"></span></label>
       <input id="s-fs" type="range" min="10" max="22" step="1">
-      <label>Largeur <span id="vw"></span></label>
+      <label><span data-i18n="width">Width</span> <span id="vw"></span></label>
       <input id="s-w" type="range" min="240" max="640" step="10">
-      <label>Hauteur <span id="vh"></span></label>
+      <label><span data-i18n="height">Height</span> <span id="vh"></span></label>
       <input id="s-h" type="range" min="200" max="900" step="20">
-      <div class="row"><input id="c-badges" type="checkbox"><span>Afficher les badges</span></div>
-      <div class="row"><input id="c-emotes" type="checkbox"><span>Emotes BTTV/7TV/FFZ</span></div>
-      <label>Position</label>
+      <div class="row"><input id="c-badges" type="checkbox"><span data-i18n="badges">Show badges</span></div>
+      <div class="row"><input id="c-emotes" type="checkbox"><span data-i18n="emotes3">BTTV/7TV/FFZ emotes</span></div>
+      <div class="row"><input id="c-border" type="checkbox"><span data-i18n="border">Border</span></div>
+      <label data-i18n="position">Position</label>
       <div class="pos">
         <button data-pos="tl">↖</button><button data-pos="tr">↗</button>
         <button data-pos="bl">↙</button><button data-pos="br">↘</button>
+        <button data-pos="left">▌</button><button data-pos="right">▐</button>
       </div>
-      <div class="close" id="opt-close">Fermer</div>
+      <div class="close" id="opt-close" data-i18n="close">Close</div>
     </div>
   </div>
 
@@ -103,8 +107,17 @@ const Q = new URLSearchParams(location.search);
 const CFG = Object.assign({
   channel: Q.get("channel") || "twitch",
   opacity: 62, fontSize: 13, width: 360, height: 460, pos: "tr",
-  badges: true, thirdParty: true,
+  badges: true, thirdParty: true, border: true, lang: Q.get("lang") || "en",
 }, (window.OVERLAY_CFG || {}));
+// Textes de l'overlay dans la langue du QAM (#14) : overlay_i18n.json, chargé
+// avant la connexion au chat ; anglais intégré à défaut.
+let I18N = { en: {"connecting": "Connecting to #{ch} chat…", "connecting_yt": "Connecting to the YouTube chat of {src}…", "emotes": "Emotes loaded: {n}", "yt_live": "YouTube chat connected", "yt_waiting": "Waiting for the YouTube live…", "yt_reconnect": "Reconnecting to the YouTube chat…", "follow": "{name} is now following!", "options": "Options", "opacity": "Opacity", "text_size": "Text size", "width": "Width", "height": "Height", "badges": "Show badges", "emotes3": "BTTV/7TV/FFZ emotes", "position": "Position", "border": "Border", "close": "Close"} };
+function tr(key, vars) {
+  const t = (I18N[CFG.lang] && I18N[CFG.lang][key]) || I18N.en[key] || key;
+  return t.replace(/\{(\w+)\}/g, (m, k) => (vars && vars[k] != null) ? String(vars[k]) : m);
+}
+function applyLang() { document.querySelectorAll("[data-i18n]").forEach(el => { el.textContent = tr(el.dataset.i18n); }); }
+const i18nReady = fetch("overlay_i18n.json").then(r => r.text()).then(t => { I18N = Object.assign(I18N, JSON.parse(t)); applyLang(); }).catch(() => {});
 // Réglages persistés localement (survivent aux relances — data dir WebKit persistant).
 try { Object.assign(CFG, JSON.parse(localStorage.getItem("tw_overlay_cfg_" + CFG.channel) || "{}")); } catch (e) {}
 
@@ -114,10 +127,15 @@ chanEl.textContent = CFG.channel;
 
 function applyCfg() {
   document.documentElement.style.setProperty("--op", (CFG.opacity/100).toFixed(2));
+  document.documentElement.style.setProperty("--hop", Math.min(0.25, CFG.opacity/100*0.4).toFixed(3));
+  box.classList.toggle("noborder", CFG.border === false);
+  box.classList.toggle("clear", CFG.opacity === 0);
   document.documentElement.style.setProperty("--fs", CFG.fontSize + "px");
-  box.style.width = CFG.width + "px"; box.style.height = CFG.height + "px";
+  const bar = CFG.pos === "left" || CFG.pos === "right";   // barre pleine hauteur (#14)
+  box.style.width = CFG.width + "px"; box.style.height = bar ? "calc(100% - 48px)" : CFG.height + "px";
   const P = { tl:["24px","auto","auto","24px"], tr:["24px","24px","auto","auto"],
-              bl:["auto","auto","24px","24px"], br:["auto","24px","24px","auto"] }[CFG.pos] || ["24px","24px","auto","auto"];
+              bl:["auto","auto","24px","24px"], br:["auto","24px","24px","auto"],
+              left:["24px","auto","auto","24px"], right:["24px","24px","auto","auto"] }[CFG.pos] || ["24px","24px","auto","auto"];
   box.style.top=P[0]; box.style.right=P[1]; box.style.bottom=P[2]; box.style.left=P[3];
 }
 function saveCfg() { try { localStorage.setItem("tw_overlay_cfg_" + CFG.channel, JSON.stringify(CFG)); } catch(e){} }
@@ -149,7 +167,7 @@ async function loadEmotes(roomId) {
     const u = e.urls && (e.urls["1"]||e.urls["2"]); if (u) addEmote(e.name, (u.startsWith("http")?u:"https:"+u)); }));
   collectFfz(await j("https://api.frankerfacez.com/v1/set/global"));
   collectFfz(await j("https://api.frankerfacez.com/v1/room/" + CFG.channel));
-  sys(`emotes chargées : ${emoteMap.size}`);
+  sys(tr("emotes", { n: emoteMap.size }));
 }
 
 // ── Badges : images officielles Twitch (endpoint public, sans auth). ──
@@ -318,13 +336,14 @@ function syncSliders() {
   $("s-fs").value = CFG.fontSize; $("vfs").textContent = CFG.fontSize + "px";
   $("s-w").value = CFG.width; $("vw").textContent = CFG.width;
   $("s-h").value = CFG.height; $("vh").textContent = CFG.height;
-  $("c-badges").checked = CFG.badges; $("c-emotes").checked = CFG.thirdParty;
+  $("c-badges").checked = CFG.badges; $("c-emotes").checked = CFG.thirdParty; $("c-border").checked = CFG.border !== false;
   document.querySelectorAll("#opt .pos button").forEach(b => b.classList.toggle("on", b.dataset.pos === CFG.pos));
 }
 const bind = (id, key, suf) => $(id).addEventListener("input", (e) => {
   CFG[key] = Number(e.target.value); applyCfg(); syncSliders(); saveCfg(); });
 bind("s-op", "opacity"); bind("s-fs", "fontSize"); bind("s-w", "width"); bind("s-h", "height");
 $("c-badges").onchange = (e) => { CFG.badges = e.target.checked; saveCfg(); };
+$("c-border").onchange = (e) => { CFG.border = e.target.checked; applyCfg(); saveCfg(); };
 $("c-emotes").onchange = (e) => { CFG.thirdParty = e.target.checked; saveCfg(); if (CFG.thirdParty && roomId) loadEmotes(roomId); };
 document.querySelectorAll("#opt .pos button").forEach(b => b.onclick = () => { CFG.pos = b.dataset.pos; applyCfg(); syncSliders(); saveCfg(); });
 syncSliders();
@@ -345,6 +364,8 @@ if (CFG.stateUrl) {
       const s = JSON.parse(txt); let touchEmotes = false;
       ["opacity","fontSize","width","height","pos"].forEach(k => { if (s[k] != null) CFG[k] = s[k]; });
       if (s.badges != null) CFG.badges = s.badges;
+      if (s.border != null) CFG.border = s.border;
+      if (s.lang && s.lang !== CFG.lang) { CFG.lang = s.lang; applyLang(); }
       if (s.thirdParty != null && s.thirdParty !== CFG.thirdParty) { CFG.thirdParty = s.thirdParty; touchEmotes = true; }
       applyCfg(); syncSliders();
       if (touchEmotes && CFG.thirdParty && roomId) loadEmotes(roomId);
@@ -374,9 +395,9 @@ function addYtMessage(m) {
 window.bcYt = {
   push(msgs) { dot.classList.add("on"); (msgs || []).forEach(addYtMessage); },
   status(state, detail) {
-    if (state === "live") { dot.classList.add("on"); sys("chat YouTube connecté"); }
-    else if (state === "waiting") { dot.classList.remove("on"); sys("en attente du live YouTube…"); }
-    else { dot.classList.remove("on"); sys("reconnexion au chat YouTube…"); }
+    if (state === "live") { dot.classList.add("on"); sys(tr("yt_live")); }
+    else if (state === "waiting") { dot.classList.remove("on"); sys(tr("yt_waiting")); }
+    else { dot.classList.remove("on"); sys(tr("yt_reconnect")); }
   },
 };
 
@@ -394,17 +415,20 @@ if (CFG.stateUrl && CFG.platform !== "youtube") {
       const evs = (JSON.parse(txt).events) || [];
       if (known === null) { known = new Set(evs.map(e => e.id)); return; }
       evs.forEach(e => { if (known.has(e.id)) return; known.add(e.id);
-        addEvent("follow", esc(e.name || "") + " is now following!", ""); });
+        addEvent("follow", esc(tr("follow", { name: e.name || "" })), ""); });
     } catch (e) {}
   }, 3000);
 }
 
-if (CFG.platform === "youtube") {
-  sys("connexion au chat YouTube de " + (CFG.ytSource || "?") + " …");
-} else {
-  sys("connexion au chat de #" + CFG.channel + " …");
-  connect();
-}
+// Traductions chargées d'abord (fichier local, immédiat), puis connexion.
+i18nReady.then(() => {
+  if (CFG.platform === "youtube") {
+    sys(tr("connecting_yt", { src: CFG.ytSource || "?" }));
+  } else {
+    sys(tr("connecting", { ch: CFG.channel }));
+    connect();
+  }
+});
 </script>
 </body>
 </html>

@@ -59,6 +59,24 @@ class ChatParseTests(unittest.TestCase):
         self.assertEqual(cp.text_parts("bad", "", {"bad": "file:///etc/passwd"}, True),
                          [("t", "bad", None, False)])
 
+    def test_overlay_texts_follow_the_language(self):
+        self.assertEqual(cp.tr("fr", "connecting", ch="abc"), "Connexion au chat de #abc…")
+        self.assertEqual(cp.tr("de", "emotes", n=3), "Emotes geladen: 3")
+        self.assertEqual(cp.tr("xx", "yt_live"), "YouTube chat connected")
+        self.assertEqual(cp.tr("en", "follow"), "{name} is now following!")
+
+    def test_every_language_has_every_text(self):
+        keys = set(cp.I18N["en"])
+        self.assertEqual(len(cp.I18N), 9)
+        for lang, table in cp.I18N.items():
+            self.assertEqual(set(table), keys, lang)
+
+    def test_full_height_bars(self):
+        self.assertEqual(cp.box_rect("left", 1280, 800, 360, 460), (24, 24, 360, 752))
+        self.assertEqual(cp.box_rect("right", 1280, 800, 360, 460), (896, 24, 360, 752))
+        self.assertEqual(cp.box_rect("bl", 1280, 800, 360, 460), (24, 316, 360, 460))
+        self.assertEqual(cp.box_rect("nope", 1280, 800, 360, 460), (896, 24, 360, 460))
+
     def test_colors(self):
         self.assertEqual(cp.hex_rgb("#FF0000"), (1.0, 0.0, 0.0))
         self.assertEqual(cp.hex_rgb("", (0.5, 0.5, 0.5)), (0.5, 0.5, 0.5))

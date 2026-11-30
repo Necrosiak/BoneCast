@@ -197,7 +197,11 @@ PAUSE_FRAME = _pause_frame() if STDOUT_MODE else None
 # Écran pause perso : une image déposée à la main (mode Bureau) dans ce dossier.
 # Relue à CHAQUE pause → la changer ne demande ni redémarrage ni réglage.
 # Absente ou illisible = l'écran pause par défaut ci-dessus.
-BRB_DIR = os.path.expanduser("~/BoneCast-BRB")
+# #15 : une scène = un dossier, sous ~/BoneCast/scenes/ (brb aujourd'hui,
+# d'autres scènes plus tard). L'ancien ~/BoneCast-BRB est migré tout seul.
+SCENES_DIR = os.path.expanduser("~/BoneCast/scenes")
+BRB_DIR = os.path.join(SCENES_DIR, "brb")
+OLD_BRB_DIR = os.path.expanduser("~/BoneCast-BRB")
 BRB_NAMES = ("brb.png", "brb.jpg", "brb.jpeg", "brb.webp")
 # Animé (#1) : décodé par ffmpeg, déjà requis pour streamer, plutôt que par les
 # décodeurs GStreamer, qui varient d'un système à l'autre. Une vidéo passe avant
@@ -217,8 +221,38 @@ BoneCast shows it on your stream when you press Pause (BRB).
 """
 
 
+def migrate_old_brb_dir(old=None, new=None):
+    """Déplace les fichiers de l'ancien dossier ~/BoneCast-BRB vers
+    ~/BoneCast/scenes/brb (#15). Rien n'est écrasé : un fichier déjà présent
+    dans le nouveau dossier reste, l'ancien aussi. L'ancien dossier n'est
+    retiré que s'il ne contient plus que notre README."""
+    old = old or OLD_BRB_DIR
+    new = new or BRB_DIR
+    if not os.path.isdir(old):
+        return
+    os.makedirs(new, exist_ok=True)
+    for name in os.listdir(old):
+        src, dst = os.path.join(old, name), os.path.join(new, name)
+        if name == "README.txt" or os.path.exists(dst):
+            continue
+        try:
+            os.rename(src, dst)
+            log.info(f"écran pause : {name} déplacé vers {new}")
+        except OSError as e:
+            log.warning(f"migration BRB {name}: {e!r}")
+    left = set(os.listdir(old))
+    if left <= {"README.txt"}:
+        try:
+            if left:
+                os.remove(os.path.join(old, "README.txt"))
+            os.rmdir(old)
+        except OSError:
+            pass
+
+
 def ensure_brb_dir():
     try:
+        migrate_old_brb_dir()
         os.makedirs(BRB_DIR, exist_ok=True)
         readme = os.path.join(BRB_DIR, "README.txt")
         # Réécrit s'il a changé : c'est notre fichier, il suit les versions.

@@ -22,7 +22,7 @@ import {
   IcLogout, IcMic, IcMicMute, IcRefresh, IcSave, IcSend,
 } from "./components/Icons";
 import { focusHalo, ActionCard, TWITCH, YOUTUBE, CUSTOM, DANGER } from "./components/Styled";
-import { t } from "./i18n";
+import { t, currentLocale } from "./i18n";
 import { deferredView } from "./deferredView";
 import { ExpandedFrame, ExpandedSection } from "./ExpandedFrame";
 import { menuEntryEnabled, patchMenu, setMenuEntryEnabled } from "./menuEntry";
@@ -763,19 +763,20 @@ function ChatSection({ platform }: { platform: "twitch" | "youtube" }) {
         {!canSend && chatMsg && <PanelSectionRow><div style={{ fontSize: 11, color: "#fff" }}>{chatMsg}</div></PanelSectionRow>}
         <PanelSectionRow>
           <ToggleField label={t("overlay_show")}
-            description={channelSet ? t("overlay_desc") : t("overlay_need_channel")}
-            checked={overlayOn} onChange={toggleOverlay} disabled={!channelSet || !!otherOverlay} bottomSeparator="none" />
+            description={!channelSet ? t("overlay_need_channel") : ov.withLive ? t("overlay_live_managed") : t("overlay_desc")}
+            checked={overlayOn} onChange={toggleOverlay}
+            disabled={!channelSet || !!otherOverlay || !!ov.withLive} bottomSeparator="none" />
         </PanelSectionRow>
         <PanelSectionRow>
           <ToggleField label={t("overlay_with_live")} description={t("overlay_with_live_desc")}
             checked={!!ov.withLive} onChange={(v: boolean) => pushOv({ withLive: v })}
             disabled={!channelSet} bottomSeparator="none" />
         </PanelSectionRow>
-        {overlayOn && (
+        {(overlayOn || !!ov.withLive) && (
           <>
             <PanelSectionRow>
               <SliderField label={t("opacity", { v: ov.opacity })} value={ov.opacity}
-                min={10} max={95} step={5} showValue={false}
+                min={0} max={95} step={5} showValue={false}
                 onChange={(v: number) => pushOv({ opacity: v })} bottomSeparator="none" />
             </PanelSectionRow>
             <PanelSectionRow>
@@ -797,7 +798,12 @@ function ChatSection({ platform }: { platform: "twitch" | "youtube" }) {
               <DropdownItem label={t("position")} rgOptions={[
                 { data: "tl", label: t("pos_tl") }, { data: "tr", label: t("pos_tr") },
                 { data: "bl", label: t("pos_bl") }, { data: "br", label: t("pos_br") },
+                { data: "left", label: t("pos_left") }, { data: "right", label: t("pos_right") },
               ]} selectedOption={ov.pos} onChange={(e: any) => pushOv({ pos: e.data })} />
+            </PanelSectionRow>
+            <PanelSectionRow>
+              <ToggleField label={t("overlay_border")} checked={ov.border !== false}
+                onChange={(v: boolean) => pushOv({ border: v })} bottomSeparator="none" />
             </PanelSectionRow>
             {!yt && <PanelSectionRow>
               <ToggleField label={t("show_badges")} checked={!!ov.badges}
@@ -1678,6 +1684,8 @@ async function reportFailedUpdate() {
 
 export default definePlugin(() => {
   reportFailedUpdate();
+  // Langue du QAM → textes de l'overlay du chat (#14).
+  call("set_ui_locale", currentLocale()).catch(() => {});
   routerHook.addRoute("/bonecast", BoneCastRoute);
   const removeMenu = patchMenu();
   // Mode streamer : un stream OU un enregistrement BoneCast est une source de

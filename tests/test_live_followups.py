@@ -111,9 +111,21 @@ class OverlayFollowTests(unittest.TestCase):
         self.run_follow(True, {"ok": True})
         self.assertTrue(Plugin._overlay_auto)
 
-    def test_an_overlay_opened_by_hand_is_not_taken_over(self):
+    def test_an_open_overlay_is_taken_over_by_the_live(self):
+        # #13: with the option on, the live controls the chat, even if it was open.
         self.run_follow(True, {"ok": True, "already": True})
-        self.assertFalse(Plugin._overlay_auto)
+        self.assertTrue(Plugin._overlay_auto)
+
+    def test_turning_the_option_on_outside_a_live_closes_the_chat(self):
+        Plugin._stream_proc = None
+        Plugin._overlay_proc = FakeProc()
+        Plugin._overlay_platform = "twitch"
+        stop = mock.AsyncMock()
+        with mock.patch.object(Plugin, "stop_overlay", stop):
+            asyncio.run(Plugin._overlay_apply_with_live("twitch", True))
+        stop.assert_awaited_once()
+        Plugin._overlay_proc = None
+        Plugin._overlay_platform = None
 
 
 class RtmpsTests(unittest.TestCase):
