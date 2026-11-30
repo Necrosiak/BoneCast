@@ -369,6 +369,50 @@ class Plugin:
         return {"ok": True}
 
     @staticmethod
+    def _secure_ingest(url):
+        """#11 : adresse RTMP en clair de Twitch ou YouTube → leur équivalent
+        chiffré (RTMPS, port 443), pour que la clé de stream ne circule jamais
+        en clair. Toute autre adresse est rendue telle quelle."""
+        from urllib.parse import urlparse
+        try:
+            u = urlparse(url or "")
+        except ValueError:
+            return url
+        if u.scheme != "rtmp" or u.port not in (None, 1935):
+            return url
+        host = (u.hostname or "").lower()
+        tail = u.path + (f"?{u.query}" if u.query else "")
+        if host.endswith((".contribute.live-video.net", ".global-contribute.live-video.net")):
+            return f"rtmps://{host}:443{tail}"
+        if host in ("a.rtmp.youtube.com", "b.rtmp.youtube.com"):
+            return f"rtmps://{host[0]}.rtmps.youtube.com:443{tail}"
+        return url
+
+    _rtmps_ok = None
+
+    @classmethod
+    async def _rtmps_available(cls):
+        """ffmpeg sait-il parler RTMPS (compilé avec TLS) ? Testé une fois."""
+        if cls._rtmps_ok is not None:
+            return cls._rtmps_ok
+        from asyncio import create_subprocess_exec, wait_for
+        from subprocess import PIPE, DEVNULL
+        ok = False
+        try:
+            p = await create_subprocess_exec("ffmpeg", "-hide_banner", "-protocols",
+                                             stdout=PIPE, stderr=DEVNULL,
+                                             env=bcenv.user_env())
+            out, _ = await wait_for(p.communicate(), timeout=10)
+            # La liste « Output: » suit celle des entrées.
+            outputs = out.decode(errors="ignore").split("Output:", 1)[-1]
+            ok = "rtmps" in outputs.split()
+        except Exception:
+            ok = False
+        cls._rtmps_ok = ok
+        logger.info(f"[stream] RTMPS (connexion chiffrée) = {'dispo' if ok else 'ABSENT'}")
+        return ok
+
+    @staticmethod
     def _rtmp_target(ingest, key):
         """Adresse finale : serveur + « / » + clé (la clé peut être vide quand le
         service la met déjà dans l'adresse)."""
@@ -2247,6 +2291,15 @@ class Plugin:
                 ingest = yt.get("ingest") or cls._YT_INGEST
             if not key:
                 return {"ok": False, "error": "no_yt_key"}
+        # #11 : Twitch et YouTube en RTMPS dès que ffmpeg le permet.
+        if ingest and platform in ("twitch", "youtube"):
+            if await cls._rtmps_available():
+                ingest = cls._secure_ingest(ingest)
+            else:
+                logger.warning("[stream] ce ffmpeg ne gère pas RTMPS : connexion NON chiffrée")
+        elif ingest and ingest.lower().startswith("rtmp://"):
+            logger.warning("[stream] serveur personnalisé en rtmp:// : la clé "
+                           "circule en clair (rtmps:// si le service le propose)")
         gst_hint = await cls._gst_python_hint()
         if gst_hint:
             return {"ok": False, "error": "no_gst", "hint": gst_hint}
@@ -2577,6 +2630,8 @@ class Plugin:
             url = (cfg.get("custom") or {}).get("url") or ""
         else:
             url = cfg.get("ingest") or cls._TWITCH_INGEST
+        if cls._rtmps_ok and platform in ("twitch", "youtube"):
+            url = cls._secure_ingest(url)        # même serveur que le live (443)
         u = urlparse(url)
         port = u.port or (443 if u.scheme == "rtmps" else 1935)
         try:

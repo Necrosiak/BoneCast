@@ -54,6 +54,11 @@ class ChatParseTests(unittest.TestCase):
                 ":tmi.twitch.tv USERNOTICE #chan")
         self.assertIsNone(cp.twitch_event(cp.parse_tags(line), line[line.index(" ") + 1:]))
 
+    def test_unexpected_emote_ids_and_urls_are_ignored(self):
+        self.assertEqual(cp.text_parts("Kappa", "a.b?:0-4", {}, True), [("t", "Kappa", None, False)])
+        self.assertEqual(cp.text_parts("bad", "", {"bad": "file:///etc/passwd"}, True),
+                         [("t", "bad", None, False)])
+
     def test_colors(self):
         self.assertEqual(cp.hex_rgb("#FF0000"), (1.0, 0.0, 0.0))
         self.assertEqual(cp.hex_rgb("", (0.5, 0.5, 0.5)), (0.5, 0.5, 0.5))

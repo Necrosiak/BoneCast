@@ -63,6 +63,8 @@ def text_parts(text, emotes_tag, emote_map, third_party):
     marks = [None] * len(text)
     for part in (emotes_tag or "").split("/"):
         eid, _, ranges = part.partition(":")
+        if not re.fullmatch(r"[\w-]+", eid):      # #11 : id d'emote inattendu
+            continue
         for r in ranges.split(",") if ranges else []:
             a, _, b = r.partition("-")
             if a.isdigit() and b.isdigit() and int(a) < len(text):
@@ -83,7 +85,7 @@ def text_parts(text, emotes_tag, emote_map, third_party):
             j += 1
         word = text[i:j]
         if word:
-            if third_party and word in emote_map:
+            if third_party and str(emote_map.get(word, "")).startswith("https://"):
                 parts.append(("i", emote_map[word], word, 1.6))
             else:
                 parts.append(("t", word, None, False))

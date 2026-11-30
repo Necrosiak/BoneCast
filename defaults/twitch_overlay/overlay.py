@@ -174,7 +174,9 @@ def main():
     # file:// a besoin de pouvoir fetch les CDN emotes + WSS → autorise l'accès.
     s = wv.get_settings()
     s.set_property("allow-file-access-from-file-urls", True)
-    s.set_property("allow-universal-access-from-file-urls", True)
+    # #11 : pas d'accès universel. Mesuré le 30/11 dans WebKitGTK 4.1 : le
+    # fichier d'état local et les API d'emotes (7TV, BTTV, FFZ) se lisent sans.
+    s.set_property("allow-universal-access-from-file-urls", False)
     wv.load_uri("file://" + CHAT_HTML + "?channel=" + channel)
     win.add(wv)
 

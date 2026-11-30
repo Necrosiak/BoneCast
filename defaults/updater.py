@@ -16,6 +16,7 @@ import shutil
 import ssl
 import subprocess
 import tempfile
+import urllib.error
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -88,20 +89,20 @@ def _fetch_latest_blocking() -> dict:
         RELEASES_API,
         headers={"User-Agent": _USER_AGENT, "Accept": "application/vnd.github+json"},
     )
-    with urllib.request.urlopen(req, timeout=15, context=_ssl_context()) as resp:
+    with _urlopen(req, timeout=15) as resp:
         rel = json.loads(resp.read().decode("utf-8"))
 
     tag = rel.get("tag_name") or rel.get("name") or ""
-    # Prefer a .zip asset (the one produced by `decky plugin build`); fall back
-    # to the source zipball if no built asset is attached.
+    # Only the built archive (#11): a source zipball has neither the built
+    # frontend nor the published checksum.
     download_url = ""
     for asset in rel.get("assets", []):
-        name = (asset.get("name") or "").lower()
-        if name.endswith(".zip"):
+        name = asset.get("name") or ""
+        if name == _ASSET:
             download_url = asset.get("browser_download_url", "")
             break
     if not download_url:
-        download_url = rel.get("zipball_url", "")
+        raise ValueError(f"release has no built {_ASSET} asset")
     return {"tag": tag, "url": download_url, "notes": rel.get("body", "") or ""}
 
 
@@ -179,17 +180,74 @@ def _survey(root: Path, plugin_dir: Path):
     return hard, soft
 
 
+_ASSET = GITHUB_REPO.split("/")[-1] + ".zip"
+
+
+def _urlopen(req, timeout):
+    return urllib.request.urlopen(req, timeout=timeout, context=_ssl_context())
+
+
+def _require_release_asset(url: str) -> None:
+    """Only an asset of an official release of this repository (#11)."""
+    from urllib.parse import urlsplit
+    parsed = urlsplit(url or "")
+    if (parsed.scheme != "https" or parsed.netloc != "github.com"
+            or not parsed.path.startswith(f"/{GITHUB_REPO}/releases/download/")
+            or not parsed.path.endswith("/" + _ASSET) or parsed.query or parsed.fragment):
+        raise ValueError(f"update must be an official {_ASSET} release asset")
+
+
+def _verify_checksum(url: str, zip_path: Path) -> None:
+    """Compare the archive with the `.sha256` published next to it by the
+    release workflow (#11). Missing, malformed or different = refused, before
+    any installed file is touched."""
+    import hashlib
+    _require_release_asset(url)
+    req = urllib.request.Request(url + ".sha256", headers={"User-Agent": _USER_AGENT})
+    try:
+        with _urlopen(req, timeout=15) as resp:
+            expected = (resp.read(512).decode("ascii", "replace").split() or [""])[0].lower()
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            raise ValueError("release checksum is missing; update refused") from e
+        raise
+    if len(expected) != 64 or any(c not in "0123456789abcdef" for c in expected):
+        raise ValueError("release checksum is malformed")
+    h = hashlib.sha256()
+    with open(zip_path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    if h.hexdigest() != expected:
+        raise ValueError("downloaded update does not match its published checksum")
+    logger.info("[updater] checksum verified")
+
+
+def _check_members(z: "zipfile.ZipFile") -> None:
+    """Refuse absolute paths, '..' and symbolic links in the archive (#11)."""
+    import stat
+    for info in z.infolist():
+        name = info.filename.replace("\\", "/")
+        parts = [p for p in name.split("/") if p]
+        if name.startswith("/") or ".." in parts or (parts and ":" in parts[0]):
+            raise ValueError(f"unsafe path in update archive: {info.filename!r}")
+        if stat.S_ISLNK(info.external_attr >> 16):
+            raise ValueError(f"symbolic link in update archive: {info.filename!r}")
+
+
 def _apply_blocking(url: str) -> None:
+    _require_release_asset(url)
     plugin_dir = Path(DECKY_PLUGIN_DIR)
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         zip_path = tmp / "update.zip"
         req = urllib.request.Request(url, headers={"User-Agent": _USER_AGENT})
-        with urllib.request.urlopen(req, timeout=120, context=_ssl_context()) as resp, open(zip_path, "wb") as f:
+        with _urlopen(req, timeout=120) as resp, open(zip_path, "wb") as f:
             shutil.copyfileobj(resp, f)
+        _verify_checksum(url, zip_path)
 
         extract_dir = tmp / "x"
         with zipfile.ZipFile(zip_path) as z:
+            _check_members(z)
             z.extractall(extract_dir)
 
         root = _content_root(extract_dir)

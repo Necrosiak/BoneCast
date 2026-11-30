@@ -8,30 +8,32 @@ on:
 
 permissions:
   contents: write
+  id-token: write
+  attestations: write
 
 jobs:
   release-plugin:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Test stream-stop handling
         run: python3 -m unittest discover -s tests -v
 
       - name: Setup latest Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: latest
+          node-version: '22.21.1'
 
       - name: Setup PNPM@9
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
         with:
           version: "9.4.0"
 
       - name: Build frontend from source
         run: |
-          pnpm i
+          pnpm i --frozen-lockfile
           pnpm run build
 
       - name: Test menu and expanded view lifecycle
@@ -40,11 +42,13 @@ jobs:
           node --test tests/test-menu-entry-toggle.cjs
           node tests/deferred-view.test.cjs
           node --test tests/test-title-editor.cjs
+          node --test tests/test-chat-html-escape.cjs
 
       - name: Download Decky Plugin CLI
         run: |
           mkdir $(pwd)/cli
-          curl -L -o $(pwd)/cli/decky "https://github.com/SteamDeckHomebrew/cli/releases/latest/download/decky-linux-x86_64"
+          curl --fail --location --proto '=https' --proto-redir '=https' -o "$(pwd)/cli/decky" "https://github.com/SteamDeckHomebrew/cli/releases/download/0.0.8/decky-linux-x86_64"
+          echo "6777e356508c1ce887f8e61b0fa4954bb48b32e6d97341eef68ea4e0d6ead9a0  cli/decky" | sha256sum --check
           chmod +x $(pwd)/cli/decky
 
       - name: Build plugin ZIP
@@ -54,8 +58,21 @@ jobs:
       - name: Refuse new top-level files (in-plugin updater)
         run: python3 .github/check_release_root.py out/${{ github.event.repository.name }}.zip .github/release-root.txt
 
-      - name: Publish release
-        uses: softprops/action-gh-release@v2
+      - name: Checksum for the in-plugin updater
+        run: |
+          cd out
+          sha256sum ${{ github.event.repository.name }}.zip > ${{ github.event.repository.name }}.zip.sha256
+          cat ${{ github.event.repository.name }}.zip.sha256
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
         with:
-          files: out/${{ github.event.repository.name }}.zip
+          subject-path: out/${{ github.event.repository.name }}.zip
+
+      - name: Publish release
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
+        with:
+          files: |
+            out/${{ github.event.repository.name }}.zip
+            out/${{ github.event.repository.name }}.zip.sha256
           generate_release_notes: true

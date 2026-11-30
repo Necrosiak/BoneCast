@@ -116,6 +116,35 @@ class OverlayFollowTests(unittest.TestCase):
         self.assertFalse(Plugin._overlay_auto)
 
 
+class RtmpsTests(unittest.TestCase):
+    def test_known_services_are_encrypted(self):
+        sec = Plugin._secure_ingest
+        self.assertEqual(sec("rtmp://ingest.global-contribute.live-video.net/app"),
+                         "rtmps://ingest.global-contribute.live-video.net:443/app")
+        self.assertEqual(sec("rtmp://fra05.contribute.live-video.net/app"),
+                         "rtmps://fra05.contribute.live-video.net:443/app")
+        self.assertEqual(sec("rtmp://a.rtmp.youtube.com/live2"),
+                         "rtmps://a.rtmps.youtube.com:443/live2")
+        self.assertEqual(sec("rtmp://b.rtmp.youtube.com/live2?backup=1"),
+                         "rtmps://b.rtmps.youtube.com:443/live2?backup=1")
+
+    def test_other_addresses_are_untouched(self):
+        sec = Plugin._secure_ingest
+        for url in ("rtmp://my.server/live", "rtmps://a.rtmps.youtube.com:443/live2",
+                    "rtmp://evil.contribute.live-video.net.example.com/app",
+                    "rtmp://a.rtmp.youtube.com:1936/live2", ""):
+            self.assertEqual(sec(url), url)
+
+    def test_detection_reads_the_output_protocols(self):
+        Plugin._rtmps_ok = None
+        out = b"Supported file protocols:\nInput:\n  rtmps\nOutput:\n  file\n  rtmp\n"
+        proc = mock.Mock(communicate=mock.AsyncMock(return_value=(out, b"")))
+        with mock.patch.object(module, "create_subprocess_exec", mock.AsyncMock(return_value=proc), create=True), \
+             mock.patch("asyncio.create_subprocess_exec", mock.AsyncMock(return_value=proc)):
+            self.assertFalse(asyncio.run(Plugin._rtmps_available()))
+        Plugin._rtmps_ok = None
+
+
 class ScaleTests(unittest.TestCase):
     def test_scale(self):
         self.assertEqual(chat_parse.display_scale(1280, 800), 1.0)

@@ -129,7 +129,7 @@ function trim() { while (log.children.length > 180) log.removeChild(log.firstChi
 
 // ── Emotes : maps name -> url (globales + par chaîne) pour BTTV/7TV/FFZ. ──
 const emoteMap = new Map();
-function addEmote(name, url) { if (name && url && !emoteMap.has(name)) emoteMap.set(name, url); }
+function addEmote(name, url) { url = safeUrl(url); if (name && url && !emoteMap.has(name)) emoteMap.set(name, url); }
 
 async function loadEmotes(roomId) {
   if (!CFG.thirdParty) return;
@@ -169,7 +169,10 @@ function parseTags(raw) {
     ts.split(";").forEach(kv => { const i = kv.indexOf("="); if (i>0) tags[kv.slice(0,i)] = kv.slice(i+1); }); }
   return tags;
 }
-function esc(s){ return s.replace(/[&<>]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;"}[c])); }
+// Échappe aussi les guillemets : ces textes finissent dans des attributs (#11).
+function esc(s){ return String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+// Images externes : https uniquement (#11).
+function safeUrl(u){ try { const x = new URL(u); return x.protocol === "https:" ? x.href : ""; } catch(e) { return ""; } }
 
 // Applique d'abord les emotes NATIVES (positions dans le tag "emotes"), puis les
 // emotes tierces (par mot), puis échappe le reste.
@@ -177,7 +180,7 @@ function renderText(text, emotesTag) {
   const chars = Array.from(text); // codepoints (les positions Twitch sont en codepoints)
   const marks = new Array(chars.length).fill(null);
   if (emotesTag) emotesTag.split("/").forEach(part => { const [id, ranges] = part.split(":");
-    if (!ranges) return; ranges.split(",").forEach(r => { const [a,b] = r.split("-").map(Number);
+    if (!ranges || !/^[\w-]+$/.test(id)) return; ranges.split(",").forEach(r => { const [a,b] = r.split("-").map(Number);
       if (!isNaN(a)&&!isNaN(b)) { marks[a] = { id, end: b }; for (let k=a+1;k<=b;k++) marks[k] = "skip"; } }); });
   let html = "", i = 0;
   while (i < chars.length) {
@@ -190,7 +193,7 @@ function renderText(text, emotesTag) {
     let j = i; while (j < chars.length && chars[j] !== " " && !(marks[j] && marks[j] !== "skip")) j++;
     const word = chars.slice(i, j).join("");
     if (CFG.thirdParty && emoteMap.has(word))
-      html += `<img class="e" src="${emoteMap.get(word)}" loading="lazy" title="${esc(word)}">`;
+      html += `<img class="e" src="${esc(emoteMap.get(word))}" loading="lazy" title="${esc(word)}">`;
     else html += esc(word);
     // espaces
     let k = j; while (k < chars.length && chars[k] === " ") k++;
@@ -203,8 +206,8 @@ function addMessage(tags, user, text) {
   const el = document.createElement("div"); el.className = "m";
   let badges = "";
   if (CFG.badges && tags.badges) tags.badges.split(",").forEach(bv => {
-    const u = badgeMap.get(bv); if (u) badges += `<img class="b" src="${u}" title="${esc(bv)}">`; });
-  const color = tags.color && /^#/.test(tags.color) ? tags.color : "#b9a3ff";
+    const u = safeUrl(badgeMap.get(bv)); if (u) badges += `<img class="b" src="${esc(u)}" title="${esc(bv)}">`; });
+  const color = tags.color && /^#[0-9a-fA-F]{6}$/.test(tags.color) ? tags.color : "#b9a3ff";
   const name = tags["display-name"] || user;
   el.innerHTML = badges + `<span class="u" style="color:${color}">${esc(name)}</span><span class="sep">: </span>`
     + renderText(text, tags.emotes);
@@ -355,7 +358,7 @@ function addYtMessage(m) {
   const color = YT_COLORS[m.badge] || "#c8c8c8";
   let body = "";
   (m.runs || []).forEach(r => {
-    if (r.img) body += `<img class="e" src="${esc(r.img)}" loading="lazy" title="${esc(r.alt || "")}">`;
+    if (r.img && safeUrl(r.img)) body += `<img class="e" src="${esc(safeUrl(r.img))}" loading="lazy" title="${esc(r.alt || "")}">`;
     else body += esc(r.t || "");
   });
   if (m.event) {
