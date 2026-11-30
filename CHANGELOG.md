@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.3 — 2026-11-30
+
+### Fixes
+
+- **Choppy lives with a microphone.** With the game sound and the microphone mixed, ffmpeg only took about 13 new frames per second from the screen capture, so the live looked like 10 to 15 FPS whatever the encoder. The video and the audio mix are now processed separately and the audio is read in 20 ms chunks: in our measurement, frames reaching ffmpeg went from 13 to 60 per second. Since 0.8.2 adds the microphone to every live, this affected everyone with a microphone. Thanks to the logs from @objectivecause and @lprencipe ([#5](https://github.com/Necrosiak/BoneCast/issues/5), [#10](https://github.com/Necrosiak/BoneCast/issues/10)).
+- **Lives did not start with ffmpeg 9.1**, which no longer accepts the input queue option BoneCast passed. BoneCast now checks what the installed ffmpeg accepts.
+
 ## 0.8.2 — 2026-11-30
 
 ### Security
