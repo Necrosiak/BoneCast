@@ -145,6 +145,26 @@ class RtmpsTests(unittest.TestCase):
         Plugin._rtmps_ok = None
 
 
+class FfmpegInputTests(unittest.TestCase):
+    def tearDown(self):
+        Plugin._input_queue_ok = None
+
+    def probe(self, code):
+        Plugin._input_queue_ok = None
+        proc = mock.Mock(wait=mock.AsyncMock(return_value=code))
+        with mock.patch("asyncio.create_subprocess_exec", mock.AsyncMock(return_value=proc)):
+            return asyncio.run(Plugin._input_queue())
+
+    def test_queue_option_kept_when_accepted(self):
+        self.assertEqual(self.probe(0), ["-thread_queue_size", "512"])
+
+    def test_queue_option_dropped_on_ffmpeg_9_1(self):
+        self.assertEqual(self.probe(1), [])
+
+    def test_pulse_inputs_use_20ms_fragments(self):
+        self.assertEqual(Plugin._PULSE_IN, ["-fragment_size", "3840", "-f", "pulse"])
+
+
 class ScaleTests(unittest.TestCase):
     def test_scale(self):
         self.assertEqual(chat_parse.display_scale(1280, 800), 1.0)

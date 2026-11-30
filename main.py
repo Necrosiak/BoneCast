@@ -1900,6 +1900,35 @@ class Plugin:
             return fmt, (big[0] if big else sizes[-1])
         return None
 
+    _input_queue_ok = None
+
+    @classmethod
+    async def _input_queue(cls):
+        """`-thread_queue_size 512` pour une entrée, si ce ffmpeg l'accepte
+        encore. Mesuré le 30/11 : ffmpeg 9.1 refuse cette option sur une
+        entrée (« cannot be applied to input url »), et le live entier ne
+        démarrait plus ; 9.0.2 l'accepte. Testé une fois puis en cache."""
+        if cls._input_queue_ok is None:
+            from asyncio import create_subprocess_exec, wait_for
+            from subprocess import DEVNULL
+            try:
+                p = await create_subprocess_exec(
+                    "ffmpeg", "-hide_banner", "-loglevel", "error",
+                    "-thread_queue_size", "512", "-f", "lavfi", "-i", "anullsrc",
+                    "-t", "0.05", "-f", "null", "-",
+                    stdout=DEVNULL, stderr=DEVNULL, env=bcenv.user_env())
+                cls._input_queue_ok = (await wait_for(p.wait(), timeout=10)) == 0
+            except Exception:
+                cls._input_queue_ok = False
+            logger.info(f"[stream] thread_queue_size en entrée = "
+                        f"{'accepté' if cls._input_queue_ok else 'refusé (ffmpeg récent)'}")
+        return ["-thread_queue_size", "512"] if cls._input_queue_ok else []
+
+    # Entrée PulseAudio par paquets de 20 ms (48 kHz, stéréo, 16 bits).
+    # BoneCast #5/#10, mesuré le 30/11 : avec les paquets par défaut, son du
+    # jeu + micro mélangés bridaient la lecture des images à ~13/s.
+    _PULSE_IN = ["-fragment_size", "3840", "-f", "pulse"]
+
     @classmethod
     async def _webcam_input(cls, dev, want_w):
         from asyncio import create_subprocess_exec, wait_for
@@ -1916,7 +1945,7 @@ class Plugin:
         if not mode:
             return None
         fmt, (cw, ch) = mode
-        return ["-thread_queue_size", "512", "-use_wallclock_as_timestamps", "1",
+        return [*await cls._input_queue(), "-use_wallclock_as_timestamps", "1",
                 "-f", "v4l2", "-input_format", fmt, "-video_size", f"{cw}x{ch}",
                 "-i", dev]
 
@@ -2356,12 +2385,13 @@ class Plugin:
         # temps (vidéo en avance sur le son) ; le filtre fps= comble ensuite.
         # -progress : ffmpeg écrit son état (images, vitesse, doublons) sur
         # stdout ; _watch_progress en tire une ligne toutes les 10 s (#5/#10).
+        tq = await cls._input_queue()
         args = ["ffmpeg", "-hide_banner", "-loglevel", "warning", "-nostats",
                 "-progress", "pipe:1", "-fflags", "+genpts",
-                "-thread_queue_size", "512", "-use_wallclock_as_timestamps", "1",
+                *tq, "-use_wallclock_as_timestamps", "1",
                 "-f", "rawvideo", "-pix_fmt", "yuyv422", "-video_size", f"{cap_w}x{cap_h}",
                 "-framerate", str(cap_fps), "-i", "pipe:0",
-                "-thread_queue_size", "512", "-f", "pulse", "-i", mon]
+                *tq, *cls._PULSE_IN, "-i", mon]
         audio_idx = [1]                       # entrées audio à mixer (1 = jeu)
         nxt = 2
         # Micro (#8) : branché à CHAQUE live dès qu'il existe, coupé au départ
@@ -2374,10 +2404,10 @@ class Plugin:
         s = await cls._default_source()
         if s and not s.startswith("@"):
             mic_src = s
-            args += ["-thread_queue_size", "512", "-f", "pulse", "-i", mic_src]
+            args += [*tq, *cls._PULSE_IN, "-i", mic_src]
             audio_idx.append(nxt); mic_idx = nxt; nxt += 1
         if discord_on and disc_mon:
-            args += ["-thread_queue_size", "512", "-f", "pulse", "-i", disc_mon]
+            args += [*tq, *cls._PULSE_IN, "-i", disc_mon]
             audio_idx.append(nxt); nxt += 1
         cam_graph = None
         cam_out = []
@@ -2465,7 +2495,10 @@ class Plugin:
                       f"[mx]aresample=async=1:first_pts=0[aout]")
         vgraph = (f"{cam_graph},{','.join(vf)}[vout]" if cam_graph
                   else f"[0:v]{','.join(vf)}[vout]")
-        args[vi:vi + 1] = ["-filter_complex", f"{vgraph};{agraph}"]
+        # Deux graphes séparés (BoneCast #5/#10, mesuré le 30/11) : dans un
+        # graphe commun, le mélange audio retenait la lecture des images
+        # (13 images/s au lieu de 60 avec le son du jeu + le micro).
+        args[vi:vi + 1] = ["-filter_complex", vgraph, "-filter_complex", agraph]
         args += ["-map", "[vout]", "-map", "[aout]"]
         args += ["-c:a", "aac", "-b:a", f"{ab}k", "-ar", "44100",
                  "-max_muxing_queue_size", "1024"]
