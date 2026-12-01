@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.5 — 2026-12-01
+
+### Fixes
+
+- **Choppy lives with the webcam.** With the webcam overlaid, ffmpeg only took about 2 frames per second from the screen capture, so the live stuttered as before 0.8.3. With the webcam on, the game image is now timed by its frame count and the capture keeps an exact real-time pace. In our test with the exact command BoneCast builds, frames reaching ffmpeg went from 2.6 to 59.5 per second, and picture and sound stay within 40 ms of each other. Thanks to @objectivecause for the log and the clip ([#17](https://github.com/Necrosiak/BoneCast/issues/17)).
+
 ## 0.8.4 — 2026-11-30
 
 ### New
