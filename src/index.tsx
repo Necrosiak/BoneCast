@@ -665,6 +665,7 @@ function ChatSection({ platform }: { platform: "twitch" | "youtube" }) {
   const [chatInput, setChatInput] = useState("");
   const [chatMsg, setChatMsg] = useState("");
   const [chatBusy, setChatBusy] = useState(false);
+  const [scOverlay, setScOverlay] = useState(false);   // #20 : overlay Steamcord ouvert
 
   const refresh = () =>
     call<[], any>("get_config").then((c: any) => {
@@ -675,6 +676,7 @@ function ChatSection({ platform }: { platform: "twitch" | "youtube" }) {
       if (yt) setCanSend(!!src?.can_send);
       const pf = c?.overlay_platform;
       setOtherOverlay(pf && pf !== platform ? pf : null);
+      setScOverlay(!!c?.steamcord_overlay);
     }).catch(() => {});
   useEffect(() => { refresh(); }, []);
 
@@ -757,6 +759,13 @@ function ChatSection({ platform }: { platform: "twitch" | "youtube" }) {
           <PanelSectionRow>
             <div style={{ fontSize: 11, color: "#ffcc8a" }}>
               {t("overlay_busy", { p: platformName(otherOverlay) })}
+            </div>
+          </PanelSectionRow>
+        )}
+        {scOverlay && (
+          <PanelSectionRow>
+            <div style={{ fontSize: 11, color: "#ffcc8a", lineHeight: 1.35 }}>
+              {t("overlay_steamcord_conflict")}
             </div>
           </PanelSectionRow>
         )}
@@ -868,7 +877,8 @@ function StreamSettings({ platform }: { platform: StreamPlatform }) {
   const [encoders, setEncoders] = useState<string[]>(["software"]);
   const [steamcord, setSteamcord] = useState(false);
   const [st, setSt] = useState<any>({ resolution: "720p", fps: 30, bitrate: 4500,
-    audio_bitrate: 160, keyframe: 2, encoder: "auto", mic: false, record: false });
+    audio_bitrate: 160, keyframe: 2, encoder: "auto", mic: false, record: false,
+    vol_game: 100, vol_mic: 100, vol_discord: 100, mic_denoise: "off" });
 
   useEffect(() => {
     call<[], any>("get_config").then((c: any) => {
@@ -962,6 +972,36 @@ function StreamSettings({ platform }: { platform: StreamPlatform }) {
               onChange={(v: boolean) => pushSt({ discord_audio: v })} bottomSeparator="none" />
           </PanelSectionRow>
         )}
+        {/* #19 : mixeur, appliqué en direct pendant un live. */}
+        <PanelSectionRow>
+          <div style={{ fontSize: 11, opacity: 0.65, lineHeight: 1.35 }}>{t("mix_hint")}</div>
+        </PanelSectionRow>
+        <PanelSectionRow>
+          <SliderField label={t("mix_game", { v: st.vol_game ?? 100 })} value={st.vol_game ?? 100}
+            min={0} max={150} step={5} showValue={false}
+            onChange={(v: number) => pushSt({ vol_game: v })} bottomSeparator="none" />
+        </PanelSectionRow>
+        <PanelSectionRow>
+          <SliderField label={t("mix_mic", { v: st.vol_mic ?? 100 })} value={st.vol_mic ?? 100}
+            min={0} max={150} step={5} showValue={false}
+            onChange={(v: number) => pushSt({ vol_mic: v })} bottomSeparator="none" />
+        </PanelSectionRow>
+        {steamcord && (
+          <PanelSectionRow>
+            <SliderField label={t("mix_discord", { v: st.vol_discord ?? 100 })} value={st.vol_discord ?? 100}
+              min={0} max={150} step={5} showValue={false}
+              onChange={(v: number) => pushSt({ vol_discord: v })} bottomSeparator="none" />
+          </PanelSectionRow>
+        )}
+        <PanelSectionRow>
+          <DropdownItem label={t("mic_denoise")} description={t("mic_denoise_desc")}
+            selectedOption={st.mic_denoise || "off"}
+            rgOptions={[
+              { data: "off", label: t("mic_denoise_off") },
+              { data: "light", label: t("mic_denoise_light") },
+              { data: "strong", label: t("mic_denoise_strong") },
+            ]} onChange={(e: any) => pushSt({ mic_denoise: e.data })} />
+        </PanelSectionRow>
       </PanelSection>
       <PanelSection title={t("sec_record")}>
         <PanelSectionRow>

@@ -194,7 +194,17 @@ class Plugin:
     _STREAM_DEFAULTS = {"resolution": "720p", "fps": 30, "bitrate": 4500,
                         "audio_bitrate": 160, "keyframe": 2,
                         "encoder": "auto", "mic": False, "discord_audio": False,
-                        "record": False, "effort": "balanced"}
+                        "record": False, "effort": "balanced",
+                        # #19 : mixeur (volumes en %, réglables en direct) et
+                        # réduction du bruit du micro (au démarrage du live).
+                        "vol_game": 100, "vol_mic": 100, "vol_discord": 100,
+                        "mic_denoise": "off"}
+    _MIX_KEYS = {"vol_game": "game", "vol_mic": "mic", "vol_discord": "discord"}
+    # Mesuré le 01/12 (bruit rose -60 dB) : léger -13 dB, fort -22 dB de bruit,
+    # niveau de la voix inchangé ; ~2 % d'un cœur sur la BC-250. highpass coupe
+    # en plus le grondement sous 80 Hz (souffle, bureau, ventilateur).
+    _DENOISE = {"light": "highpass=f=80,afftdn=nr=12:nf=-50",
+                "strong": "highpass=f=80,afftdn=nr=20:nf=-45"}
     # Webcam : réglage de l'appareil, commun à Twitch, YouTube et RTMP.
     _WEBCAM_DEFAULTS = {"on": False, "pos": "br", "size": 25,
                         "preview": True, "opacity": 0.8}
@@ -290,6 +300,7 @@ class Plugin:
         ov_on = ov is not None and ov.returncode is None
         ov_pf = cls._overlay_platform if ov_on else None
         return {
+            "steamcord_overlay": cls._steamcord_overlay_running(),
             "logged_in": bool(oauth.get("access_token")),
             "login": oauth.get("login", ""),
             "key_set": bool(cfg.get("key")),
@@ -1321,6 +1332,27 @@ class Plugin:
                 pass
         return {"ok": True}
 
+    @staticmethod
+    def _steamcord_overlay_running():
+        """#20 : l'overlay vocal/POV de Steamcord est-il ouvert ? gamescope
+        n'affiche qu'UNE fenêtre « overlay externe » à la fois (celle
+        d'opacité la plus haute, vu dans steamcompmgr.cpp) : avec celle de
+        Steamcord, le chat de BoneCast ne peut pas s'afficher en même temps."""
+        try:
+            for pid in os.listdir("/proc"):
+                if not pid.isdigit():
+                    continue
+                try:
+                    with open(f"/proc/{pid}/cmdline", "rb") as f:
+                        argv = f.read().split(b"\0")
+                except OSError:
+                    continue
+                if any(x.endswith(b"/Steamcord/game_overlay/overlay.py") for x in argv[:3]):
+                    return True
+        except OSError:
+            pass
+        return False
+
     @classmethod
     async def get_overlay_status(cls):
         ov = cls._overlay_proc
@@ -1686,6 +1718,13 @@ class Plugin:
                     st[k] = settings[k]
         holder["stream"] = st
         cls._save_cfg(cfg)
+        # #19 : volumes du mixeur changés pendant le live = appliqués tout de suite.
+        if isinstance(settings, dict) and cls._stream_proc is not None \
+                and cls._stream_proc.returncode is None:
+            for key, kind in cls._MIX_KEYS.items():
+                if settings.get(key) is not None:
+                    cls._mix_vol[kind] = st[key]
+                    await cls._apply_mix_volume(kind)
         # #8 : réglage micro changé pendant le live = appliqué tout de suite.
         if isinstance(settings, dict) and settings.get("mic") is not None \
                 and cls._mic_active and cls._stream_proc is not None \
@@ -2505,9 +2544,14 @@ class Plugin:
         # PulseAudio (sinon on entendrait le micro pendant ~1 s).
         pre = ""
         labels = [f"[{i}:a]" for i in audio_idx]
-        if mic_idx is not None and not mic_on:
-            pre = (f"[{mic_idx}:a]volume=volume='if(lt(t-startt,{cls._MIC_GUARD_S}),0,1)'"
-                   f":eval=frame[micg];")
+        mic_chain = []
+        if cls._DENOISE.get(st.get("mic_denoise")):          # #19
+            mic_chain.append(cls._DENOISE[st["mic_denoise"]])
+        if not mic_on:
+            mic_chain.append(f"volume=volume='if(lt(t-startt,{cls._MIC_GUARD_S}),0,1)'"
+                             f":eval=frame")
+        if mic_idx is not None and mic_chain:
+            pre = f"[{mic_idx}:a]{','.join(mic_chain)}[micg];"
             labels[audio_idx.index(mic_idx)] = "[micg]"
         if len(audio_idx) == 1:
             agraph = f"[{audio_idx[0]}:a]aresample=async=1:first_pts=0[aout]"
@@ -2560,6 +2604,9 @@ class Plugin:
             create_task(cls._watch_stream_exit(cls._stream_proc))
             # Micro : prépare le mute à la volée (découvre le source-output ffmpeg).
             cls._reset_mic_state()
+            cls._mix_vol = {kind: st.get(key, 100) for key, kind in cls._MIX_KEYS.items()}
+            create_task(cls._discover_mix_sos(cls._stream_proc.pid, {
+                "game": mon, "discord": disc_mon if (discord_on and disc_mon) else None}))
             if mic_src:
                 cls._mic_active = True
                 cls._mic_muted = not mic_on
@@ -2753,6 +2800,8 @@ class Plugin:
                                          "1" if cls._mic_muted else "0")
                         logger.info(f"[mic] source-output ffmpeg={cls._mic_so_idx} "
                                     f"(muted={cls._mic_muted})")
+                        cls._mix_so["mic"] = cls._mic_so_idx
+                        await cls._apply_mix_volume("mic")
                         return
             except Exception as e:
                 logger.warning(f"[mic] discover: {e!r}")
@@ -2761,6 +2810,50 @@ class Plugin:
         await cls._mic_unmutable()
 
     _MIC_GUARD_S = 12      # > durée max de _discover_mic_so (20 × 0,4 s + pactl)
+
+    _mix_so = {}           # #19 : kind ("game", "mic", "discord") -> source-output ffmpeg
+    _mix_vol = {}          # kind -> volume voulu en % pour le live en cours
+
+    @classmethod
+    async def _apply_mix_volume(cls, kind):
+        idx = cls._mix_so.get(kind)
+        if idx is None:
+            return False
+        vol = max(0, min(150, int(cls._mix_vol.get(kind, 100))))
+        await cls._pactl("set-source-output-volume", str(idx), f"{vol}%")
+        return True
+
+    @classmethod
+    async def _discover_mix_sos(cls, pid, sources):
+        """#19 : source-outputs ffmpeg du son du jeu et de Discord (même
+        méthode que le micro), pour régler leur volume en direct via
+        PulseAudio sans toucher au son que l'utilisateur entend."""
+        from json import loads
+        from asyncio import sleep
+        want = {}
+        for kind, name in sources.items():
+            if name:
+                idx = await cls._source_index(name)
+                if idx is not None:
+                    want[kind] = idx
+        for _ in range(20):
+            if not want or cls._stream_proc is None or cls._stream_proc.returncode is not None:
+                return
+            try:
+                for so in loads(await cls._pactl("list", "source-outputs", want_json=True) or "[]"):
+                    props = so.get("properties", {}) or {}
+                    if str(props.get("application.process.id")) != str(pid):
+                        continue
+                    for kind, src_idx in list(want.items()):
+                        if so.get("source") == src_idx:
+                            cls._mix_so[kind] = so.get("index")
+                            await cls._apply_mix_volume(kind)
+                            del want[kind]
+            except Exception as e:
+                logger.warning(f"[mix] discover: {e!r}")
+            await sleep(0.4)
+        if want:
+            logger.warning(f"[mix] source-output ffmpeg non trouvé : {sorted(want)}")
 
     @classmethod
     async def _mic_unmutable(cls):
@@ -2893,6 +2986,7 @@ class Plugin:
         cls._mic_active = False
         cls._mic_so_idx = None
         cls._mic_muted = False
+        cls._mix_so = {}
 
     # ── Enregistrement local ───────────────────────────────────────────────────
     @staticmethod

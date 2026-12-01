@@ -177,6 +177,53 @@ class FfmpegInputTests(unittest.TestCase):
         self.assertEqual(Plugin._PULSE_IN, ["-fragment_size", "3840", "-f", "pulse"])
 
 
+class MixerTests(unittest.TestCase):
+    def tearDown(self):
+        Plugin._stream_proc = None
+        Plugin._mix_so, Plugin._mix_vol = {}, {}
+
+    def test_live_volume_change_reaches_pulseaudio(self):
+        Plugin._stream_proc = FakeProc()
+        Plugin._mix_so = {"game": 42}
+        pactl = mock.AsyncMock(return_value="")
+        with mock.patch.object(Plugin, "_pactl", pactl), \
+             mock.patch.object(Plugin, "_load_cfg", return_value={}), \
+             mock.patch.object(Plugin, "_save_cfg"):
+            asyncio.run(Plugin.set_stream_settings({"vol_game": 60}))
+        pactl.assert_any_await("set-source-output-volume", "42", "60%")
+
+    def test_volume_is_clamped(self):
+        Plugin._mix_so, Plugin._mix_vol = {"mic": 7}, {"mic": 900}
+        pactl = mock.AsyncMock(return_value="")
+        with mock.patch.object(Plugin, "_pactl", pactl):
+            asyncio.run(Plugin._apply_mix_volume("mic"))
+        pactl.assert_awaited_once_with("set-source-output-volume", "7", "150%")
+
+    def test_denoise_presets(self):
+        self.assertIn("afftdn", Plugin._DENOISE["light"])
+        self.assertIn("afftdn", Plugin._DENOISE["strong"])
+        self.assertNotIn("off", Plugin._DENOISE)
+
+
+class SteamcordOverlayTests(unittest.TestCase):
+    def test_only_the_steamcord_overlay_script_counts(self):
+        import builtins
+        cmdlines = {"10": b"/usr/bin/python3\0/home/d/homebrew/plugins/Steamcord/game_overlay/overlay.py\0--state-dir\0x\0",
+                    "11": b"bash\0-c\0pgrep Steamcord game_overlay/overlay.py\0"}
+        real_open = builtins.open
+
+        def fake_open(path, *a, **kw):
+            pid = str(path).split("/")[2] if str(path).startswith("/proc/") else None
+            if pid in cmdlines:
+                import io
+                return io.BytesIO(cmdlines[pid])
+            return real_open(path, *a, **kw)
+        with mock.patch("os.listdir", return_value=["11"]), mock.patch("builtins.open", fake_open):
+            self.assertFalse(Plugin._steamcord_overlay_running())
+        with mock.patch("os.listdir", return_value=["10", "11"]), mock.patch("builtins.open", fake_open):
+            self.assertTrue(Plugin._steamcord_overlay_running())
+
+
 class ScaleTests(unittest.TestCase):
     def test_scale(self):
         self.assertEqual(chat_parse.display_scale(1280, 800), 1.0)
