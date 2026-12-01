@@ -315,7 +315,7 @@ class Plugin:
             "watch": {**cls._WATCH_DEFAULTS, **(cfg.get("watch") or {})},
             "streaming": cls._stream_proc is not None
             and cls._stream_proc.returncode is None,
-            "stream": {**cls._STREAM_DEFAULTS, **(cfg.get("stream") or {})},
+            "stream": cls._shared_stream(cfg),
             "steamcord": cls._steamcord_present(),
             "webcam": cls._webcam_cfg(cfg),
             "platform": cls._stream_platform if (cls._stream_proc is not None
@@ -328,7 +328,7 @@ class Plugin:
                 "title": yt.get("title", ""),
                 "privacy": yt.get("privacy") if yt.get("privacy") in cls._YT_PRIVACY else "public",
                 "latency": yt.get("latency") if yt.get("latency") in cls._YT_LATENCY else "normal",
-                "stream": {**cls._STREAM_DEFAULTS, **(yt.get("stream") or {})},
+                "stream": cls._shared_stream(cfg),
                 "chat_channel": yt.get("chat_channel", ""),
                 "chat_source": cls._yt_chat_source(cfg),
                 "can_send": bool((yt.get("oauth") or {}).get("access_token")),
@@ -340,7 +340,7 @@ class Plugin:
             "custom": {
                 "url": (cfg.get("custom") or {}).get("url", ""),
                 "key_set": bool((cfg.get("custom") or {}).get("key")),
-                "stream": {**cls._STREAM_DEFAULTS, **((cfg.get("custom") or {}).get("stream") or {})},
+                "stream": cls._shared_stream(cfg),
             },
         }
 
@@ -1705,13 +1705,26 @@ class Plugin:
                 "recommended": rec}
 
     @classmethod
+    def _shared_stream(cls, cfg):
+        """#21 : réglages de sortie (qualité, encodeur, audio) COMMUNS à Twitch,
+        YouTube et RTMP, rangés à la racine. Avant, chaque plateforme avait les
+        siens : la première fois, on reprend ceux de Twitch, sinon ceux de
+        YouTube ou du RTMP. Les anciens restent dans le fichier, intacts."""
+        st = cfg.get("stream")
+        if not isinstance(st, dict):
+            for old in ((cfg.get("youtube") or {}).get("stream"),
+                        (cfg.get("custom") or {}).get("stream")):
+                if isinstance(old, dict):
+                    st = old
+                    break
+        return {**cls._STREAM_DEFAULTS, **(st or {})}
+
+    @classmethod
     async def set_stream_settings(cls, settings=None, platform="twitch"):
-        """Persiste les réglages de qualité/encodeur (par compte ET par plateforme :
-        Twitch et YouTube ont chacun les leurs, rien n'est partagé entre eux)."""
+        """Persiste les réglages de sortie, communs aux trois plateformes (#21)."""
         cfg = cls._load_cfg()
-        holder = (cls._yt_cfg(cfg) if platform == "youtube"
-                  else cfg.setdefault("custom", {}) if platform == "custom" else cfg)
-        st = {**cls._STREAM_DEFAULTS, **(holder.get("stream") or {})}
+        holder = cfg
+        st = cls._shared_stream(cfg)
         if isinstance(settings, dict):
             for k in cls._STREAM_DEFAULTS:
                 if settings.get(k) is not None:
@@ -2386,9 +2399,7 @@ class Plugin:
         gst_hint = await cls._gst_python_hint()
         if gst_hint:
             return {"ok": False, "error": "no_gst", "hint": gst_hint}
-        holder = ((cfg.get("youtube") or {}) if platform == "youtube"
-                  else (cfg.get("custom") or {}) if platform == "custom" else cfg)
-        st = {**cls._STREAM_DEFAULTS, **(holder.get("stream") or {})}
+        st = cls._shared_stream(cfg)              # #21 : communs aux plateformes
         discord_on = bool(st.get("discord_audio"))
         # Pont audio Discord : si Steamcord présent, isole Vesktop dans son sink
         # → le sink par défaut ne contient plus que le jeu ; le monitor Discord

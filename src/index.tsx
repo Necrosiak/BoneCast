@@ -1507,7 +1507,16 @@ function WatchSection() {
 
 const LAST_PLATFORM_KEY = "bonecast_last_platform";
 
-type Platform = StreamPlatform | "config";
+// #21 : trois espaces en haut — Stream (Twitch, YouTube, RTMP), Sortie
+// (réglages communs aux trois) et Config.
+type Platform = StreamPlatform | "output" | "config";
+const isStreamPlatform = (p: Platform): p is StreamPlatform => p === "twitch" || p === "youtube" || p === "custom";
+function lastStreamPlatform(): StreamPlatform {
+  try {
+    const v = localStorage.getItem(LAST_PLATFORM_KEY);
+    return v === "youtube" || v === "custom" ? v : "twitch";
+  } catch { return "twitch"; }
+}
 type Tab = "live" | "watch" | "chat" | "settings";
 type Selection = { platform: Platform; tab: Tab };
 const SELECTION_EVENT = "bonecast-navigation";
@@ -1528,34 +1537,37 @@ function useSelection(): [Selection, (value: Selection) => void] {
   }, []);
   return [value, (next) => {
     selection = next;
-    if (next.platform !== "config") try { localStorage.setItem(LAST_PLATFORM_KEY, next.platform); } catch {}
+    if (isStreamPlatform(next.platform)) try { localStorage.setItem(LAST_PLATFORM_KEY, next.platform); } catch {}
     window.dispatchEvent(new Event(SELECTION_EVENT));
   }];
 }
 // One catalogue and the SAME business components for both interfaces.
 function platformSections(platform: Platform): ExpandedSection[] {
   if (platform === "config") return [{ id: "config:settings", label: t("tab_settings"), icon: <IcGear /> }];
+  if (platform === "output") return [{ id: "output:settings", label: t("tab_output"), icon: <IcSliders /> }];
   const color = platform === "twitch" ? TWITCH : platform === "custom" ? CUSTOM : YOUTUBE;
   if (platform === "custom") return [
     { id: "custom:live", label: t("tab_live"), icon: <IcBroadcast />, color },
-    { id: "custom:settings", label: t("tab_settings"), icon: <IcSliders />, color },
   ];
   return [
     { id: platform + ":live", label: t("tab_live"), icon: <IcBroadcast />, color },
     ...(platform === "twitch" ? [{ id: "twitch:watch", label: t("tab_watch"), icon: <EyeIcon />, color }] : []),
     { id: platform + ":chat", label: t("tab_chat"), icon: <IcChat />, color },
-    { id: platform + ":settings", label: t("tab_settings"), icon: <IcSliders />, color },
   ];
 }
 function SectionContent({ platform, tab }: Selection) {
   if (platform === "config") return <ConfigSection />;
+  if (platform === "output") return <StreamSettings platform={lastStreamPlatform()} />;
   if (tab === "live") return <>
     {platform === "twitch" ? <LiveSection /> : platform === "custom" ? <CustomSection /> : <YouTubeSection />}
     <WebcamQuick />
   </>;
   if (tab === "watch" && platform === "twitch") return <WatchSection />;
   if (tab === "chat" && platform !== "custom") return <ChatSection platform={platform} />;
-  return <StreamSettings platform={platform} />;
+  return <>
+    {platform === "twitch" ? <LiveSection /> : platform === "custom" ? <CustomSection /> : <YouTubeSection />}
+    <WebcamQuick />
+  </>;
 }
 const Modal = ModalRoot as any;
 let expandedModal: { Close: () => void } | null = null;
@@ -1563,12 +1575,13 @@ let openingExpanded = false;
 function ExpandedContent({ closeModal }: { closeModal?: () => void }) {
   const [value, pick] = useSelection();
   useEffect(() => () => { expandedModal = null; openingExpanded = false; }, []);
-  const sections = (["twitch", "youtube", "custom", "config"] as Platform[]).flatMap((platform) =>
+  const sections = (["twitch", "youtube", "custom", "output", "config"] as Platform[]).flatMap((platform) =>
     platformSections(platform).map(section => ({ ...section,
-      label: platform === "config" ? t("tab_config") : platformName(platform) + " · " + section.label })));
+      label: platform === "config" ? t("tab_config") : platform === "output" ? t("tab_output")
+        : platformName(platform) + " · " + section.label })));
   return <Modal closeModal={closeModal} onCancel={closeModal} bAllowFullSize>
     <ExpandedFrame brand="BoneCast" icon={<BoneCastIcon />} sections={sections}
-      selected={value.platform + ":" + (value.platform === "config" ? "settings" : value.tab)}
+      selected={value.platform + ":" + (isStreamPlatform(value.platform) ? value.tab : "settings")}
       onSelect={id => { const [platform, tab] = id.split(":"); pick({ platform: platform as Platform, tab: tab as Tab }); }}
       onClose={() => closeModal?.()} closeLabel={t("view_close")}>
       <SectionContent key={value.platform + ":" + value.tab} {...value} />
@@ -1601,12 +1614,18 @@ function Content() {
     <PanelSection><PanelSectionRow><ActionCard onClick={openExpanded}>{t("view_expanded")}</ActionCard></PanelSectionRow></PanelSection>
     <PanelSection><PanelSectionRow><div style={{ width: "100%" }}>
       <TabRow>
+        {button("stream", <><IcBroadcast /> {t("tab_stream")}</>, isStreamPlatform(platform),
+          () => pick({ platform: lastStreamPlatform(), tab: "live" }), accent)}
+        {button("output", <><IcSliders /> {t("tab_output")}</>, platform === "output",
+          () => pick({ platform: "output", tab: "settings" }))}
+        {button("config", <IcGear />, platform === "config", () => pick({ platform: "config", tab: "settings" }))}
+      </TabRow>
+      {isStreamPlatform(platform) && <TabRow>
         {button("twitch", <><FaTwitch /> Twitch</>, platform === "twitch", () => pick({ platform: "twitch", tab: "live" }), TWITCH)}
         {button("youtube", <><FaYoutube /> YouTube</>, platform === "youtube", () => pick({ platform: "youtube", tab: "live" }), YOUTUBE)}
         {button("custom", <><IcBroadcast /> RTMP</>, platform === "custom", () => pick({ platform: "custom", tab: "live" }), CUSTOM)}
-        {button("config", <><IcGear /> {t("tab_config")}</>, platform === "config", () => pick({ platform: "config", tab: "settings" }))}
-      </TabRow>
-      {platform !== "config" && <TabRow>{platformSections(platform).map(section =>
+      </TabRow>}
+      {isStreamPlatform(platform) && platformSections(platform).length > 1 && <TabRow>{platformSections(platform).map(section =>
         button(section.id, <>{section.icon} {section.label}</>, section.id === platform + ":" + value.tab,
           () => pick({ platform, tab: section.id.split(":")[1] as Tab }), accent))}</TabRow>}
     </div></PanelSectionRow></PanelSection>

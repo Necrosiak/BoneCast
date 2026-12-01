@@ -35,6 +35,8 @@ let _locale: Locale | null = null;
 
 const T: Record<Locale, Dict> = {
   en: {
+    tab_stream: "Stream",
+    tab_output: "Output",
     sec_video: "Video",
     sec_audio: "Sound",
     sec_record: "Recording",
@@ -298,6 +300,8 @@ const T: Record<Locale, Dict> = {
     yt_channel_none: "Type your YouTube channel (@handle) below, or log in.",
   },
   fr: {
+    tab_stream: "Stream",
+    tab_output: "Sortie",
     sec_video: "Vidéo",
     sec_audio: "Son",
     sec_record: "Enregistrement",
@@ -553,6 +557,8 @@ const T: Record<Locale, Dict> = {
     yt_channel_none: "Saisis ta chaîne YouTube (@pseudo) ci-dessous, ou connecte-toi.",
   },
   de: {
+    tab_stream: "Stream",
+    tab_output: "Ausgabe",
     sec_video: "Video",
     sec_audio: "Ton",
     sec_record: "Aufnahme",
@@ -808,6 +814,8 @@ const T: Record<Locale, Dict> = {
     yt_channel_none: "Gib unten deinen YouTube-Kanal (@Name) ein oder melde dich an.",
   },
   es: {
+    tab_stream: "Emisión",
+    tab_output: "Salida",
     sec_video: "Vídeo",
     sec_audio: "Sonido",
     sec_record: "Grabación",
@@ -1063,6 +1071,8 @@ const T: Record<Locale, Dict> = {
     yt_channel_none: "Escribe tu canal de YouTube (@usuario) abajo, o inicia sesión.",
   },
   it: {
+    tab_stream: "Stream",
+    tab_output: "Uscita",
     sec_video: "Video",
     sec_audio: "Audio",
     sec_record: "Registrazione",
@@ -1318,6 +1328,8 @@ const T: Record<Locale, Dict> = {
     yt_channel_none: "Scrivi qui sotto il tuo canale YouTube (@nome), oppure accedi.",
   },
   pt: {
+    tab_stream: "Stream",
+    tab_output: "Saída",
     sec_video: "Vídeo",
     sec_audio: "Som",
     sec_record: "Gravação",
@@ -1573,6 +1585,8 @@ const T: Record<Locale, Dict> = {
     yt_channel_none: "Digite seu canal do YouTube (@nome) abaixo, ou entre.",
   },
   nl: {
+    tab_stream: "Stream",
+    tab_output: "Uitvoer",
     sec_video: "Video",
     sec_audio: "Geluid",
     sec_record: "Opname",
@@ -1828,6 +1842,8 @@ const T: Record<Locale, Dict> = {
     yt_channel_none: "Typ hieronder je YouTube-kanaal (@naam), of log in.",
   },
   pl: {
+    tab_stream: "Stream",
+    tab_output: "Wyjście",
     sec_video: "Wideo",
     sec_audio: "Dźwięk",
     sec_record: "Nagrywanie",
@@ -2083,6 +2099,8 @@ const T: Record<Locale, Dict> = {
     yt_channel_none: "Wpisz poniżej swój kanał YouTube (@nazwa) albo się zaloguj.",
   },
   ru: {
+    tab_stream: "Трансляция",
+    tab_output: "Вывод",
     sec_video: "Видео",
     sec_audio: "Звук",
     sec_record: "Запись",

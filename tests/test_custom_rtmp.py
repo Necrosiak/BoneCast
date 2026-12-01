@@ -73,10 +73,17 @@ class CustomRtmpTests(unittest.IsolatedAsyncioTestCase):
         await Plugin.custom_set_settings({"url": "", "key": ""})
         self.assertEqual(self.cfg["custom"], {})
 
-    async def test_stream_settings_are_kept_per_platform(self):
+    async def test_stream_settings_are_shared_by_all_platforms(self):
+        # #21: one set of output settings for Twitch, YouTube and RTMP.
         await Plugin.set_stream_settings({"bitrate": 3000}, "custom")
-        self.assertEqual(self.cfg["custom"]["stream"]["bitrate"], 3000)
-        self.assertNotIn("stream", self.cfg)
+        self.assertEqual(self.cfg["stream"]["bitrate"], 3000)
+        self.assertEqual(Plugin._shared_stream(self.cfg)["bitrate"], 3000)
+
+    async def test_old_platform_settings_are_taken_over_once(self):
+        cfg = {"youtube": {"stream": {"bitrate": 2500}}}
+        self.assertEqual(Plugin._shared_stream(cfg)["bitrate"], 2500)
+        cfg = {"stream": {"bitrate": 6000}, "youtube": {"stream": {"bitrate": 2500}}}
+        self.assertEqual(Plugin._shared_stream(cfg)["bitrate"], 6000)
 
     async def test_start_without_server_is_refused(self):
         with patch("shutil.which", return_value="/usr/bin/ffmpeg"):
