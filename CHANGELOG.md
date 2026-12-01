@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.8.6 — 2026-12-01
+
+### New
+
+- **Audio mixer for the stream.** Game, microphone and Discord volumes (0 to 150%) in the Output tab. They change only what your viewers hear, not what you hear, and apply right away, even during a live ([#19](https://github.com/Necrosiak/BoneCast/issues/19)).
+- **Microphone noise reduction:** Off, Light or Strong, applied when the next live starts. It is a simple filter for steady background noise (fan, hum): in our measurement it removed about 13 dB (Light) and 22 dB (Strong) of steady noise without lowering the voice. I'm not an audio expert, so if it sounds wrong on your setup, please say so in an issue ([#19](https://github.com/Necrosiak/BoneCast/issues/19)).
+- **New tabs:** Stream (Twitch, YouTube, RTMP and their Live, Watch and Chat tabs), Output (the former Settings tab) and a Config gear. The output settings are now shared by the three platforms; the first time, BoneCast keeps your Twitch settings, or your YouTube or RTMP ones if Twitch had none ([#21](https://github.com/Necrosiak/BoneCast/issues/21)).
+
+### Fixes
+
+- **Chat overlay hidden by Steamcord's overlay:** Game Mode shows only one overlay window at a time, so the chat can't be visible while Steamcord's voice or POV overlay is open. The chat settings now say so when that happens ([#20](https://github.com/Necrosiak/BoneCast/issues/20)).
+
 ## 0.8.5 — 2026-12-01
 
 ### Fixes
