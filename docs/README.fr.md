@@ -1,5 +1,7 @@
 # BoneCast 🦴📡
 
+**0.8.7** — Les listes déroulantes du QAM et de la vue étendue gardent leurs actions de sélection/annulation dans le menu. L’entrée Steam se place après « Amis et chat » (repli après le Store), sans changer une position déjà choisie. Le démarrage parfois limité à quelques FPS ([#26](https://github.com/Necrosiak/BoneCast/issues/26)) reste en cours de diagnostic.
+
 <!-- expanded-navigation -->
 **Vue étendue** — Ouvrez BoneCast depuis le menu principal Steam ou choisissez **Ouvrir la vue étendue** dans son panneau d’accès rapide. La barre latérale donne accès aux mêmes fonctions que le panneau.
 

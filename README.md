@@ -1,5 +1,8 @@
 # BoneCast 🦴📡
 
+**0.8.7** — Dropdown selection/cancel events stay inside their popup in both QAM and expanded view. The Steam-menu integration now follows Friends & Chat (Store as fallback), preserving saved positions. Intermittent low-FPS startup [#26](https://github.com/Necrosiak/BoneCast/issues/26) remains under investigation.
+
+
 <!-- expanded-navigation -->
 **Expanded view** — Open BoneCast from the Steam main menu or choose **Open expanded view** in its Quick Access panel. The sidebar gives you access to the same features as the panel.
 

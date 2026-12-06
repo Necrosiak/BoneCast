@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { SettingDropdown as DropdownItem } from "./components/SettingDropdown";
 import {
   staticClasses,
   PanelSection,
@@ -6,7 +7,6 @@ import {
   TextField,
   ToggleField,
   SliderField,
-  DropdownItem,
   DialogButton,
   Focusable,
   Router,

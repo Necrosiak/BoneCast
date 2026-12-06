@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.7 — 2026-12-06
+
+- Use an owned native context-menu boundary for setting dropdowns in both QAM and expanded views. Consume selection clicks and A/B events at the popup, and dismiss owned menus when their setting view unmounts (#25). Physical-controller confirmation is still pending.
+- Share the current Steam menu integration with Steamcord: stable React component identity, cleanup across reloads, and default placement after Friends & Chat or Store. Preserve explicit saved positions (#27).
+
+The intermittent low-FPS stream startup (#26) remains under investigation. No unmeasured encoder change or automatic live-stream restart is included.
+
 ## 0.8.6 — 2026-12-01
 
 ### New
