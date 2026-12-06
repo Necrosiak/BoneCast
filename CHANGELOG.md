@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.9 — 2026-12-06
+
+### Fixes
+
+- **Drop-down menus no longer trigger the setting below them.** After a drop-down menu closed (a choice, B or Cancel), Steam moved the controller focus to the next control instead of the drop-down. Below "Microphone noise reduction" that control is "Record the stream locally", so the next press of A turned recording on. Drop-downs now hand the focus back to themselves when their menu closes. Tested on a BC-250 with controller presses sent through Steam's own input: choosing an option, B and Cancel all leave the focus on the drop-down, and no other setting changes ([#25](https://github.com/Necrosiak/BoneCast/issues/25)).
+
 ## 0.8.8 — 2026-12-06
 
 ### Fixes
