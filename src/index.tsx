@@ -1,9 +1,12 @@
 import { useEffect, useState } from "react";
-import { SettingDropdown as DropdownItem } from "./components/SettingDropdown";
 import {
   staticClasses,
   PanelSection,
   PanelSectionRow,
+  // #25 : retour au menu déroulant de Decky. Le composant maison de la 0.8.7
+  // (components/SettingDropdown.tsx) fermait les menus dès leur ouverture à
+  // la manette ; il reste de côté jusqu'à une version testée à la manette.
+  DropdownItem,
   TextField,
   ToggleField,
   SliderField,
