@@ -1,12 +1,12 @@
 import { useEffect, useState } from "react";
+// #25 : menu déroulant de Decky qui rend le focus manette à son bouton après
+// un choix (voir components/FocusSafeDropdown.tsx). Le composant maison de la
+// 0.8.7 (components/SettingDropdown.tsx) n'est plus utilisé.
+import { FocusSafeDropdown as DropdownItem } from "./components/FocusSafeDropdown";
 import {
   staticClasses,
   PanelSection,
   PanelSectionRow,
-  // #25 : retour au menu déroulant de Decky. Le composant maison de la 0.8.7
-  // (components/SettingDropdown.tsx) fermait les menus dès leur ouverture à
-  // la manette ; il reste de côté jusqu'à une version testée à la manette.
-  DropdownItem,
   TextField,
   ToggleField,
   SliderField,

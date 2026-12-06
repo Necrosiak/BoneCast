@@ -37,7 +37,7 @@ jobs:
       - name: Test menu and expanded view lifecycle
         run: |
           node tests/steam-menu-lifecycle.test.cjs
-          node tests/setting-dropdown.test.cjs
+          node tests/focus-safe-dropdown.test.cjs
           node --test tests/test-menu-entry-toggle.cjs
           node tests/deferred-view.test.cjs
           node --test tests/test-title-editor.cjs
