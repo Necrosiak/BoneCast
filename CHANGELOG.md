@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.8 — 2026-12-06
+
+### Fixes
+
+- **Drop-down menus close as soon as they open (0.8.7).** The new drop-down component in 0.8.7 opened its menu and closed it right away with a controller, so no option could be picked. The standard Decky drop-down from 0.8.6 is back: menus open and options can be chosen again. The extra button press in the background reported in [#25](https://github.com/Necrosiak/BoneCast/issues/25) is still being investigated. Thanks to @numeraltrace for the quick report.
+
 ## 0.8.7 — 2026-12-06
 
 - Use an owned native context-menu boundary for setting dropdowns in both QAM and expanded views. Consume selection clicks and A/B events at the popup, and dismiss owned menus when their setting view unmounts (#25). Physical-controller confirmation is still pending.
