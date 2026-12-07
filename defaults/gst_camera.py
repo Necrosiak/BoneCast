@@ -375,6 +375,76 @@ def load_brb_image():
 # suite au lieu d'attendre la première image.
 LAST = {"frame": bytes([16, 128]) * (WIDTH * HEIGHT) if STDOUT_MODE else None}
 
+# BoneCast #17, mesuré le 07/12 sur la BC-250 (Cronos + webcam réelle) : avec
+# la webcam, ffmpeg lit le tuyau par à-coups (bloqué 60 à 140 ms, puis 2 à 4
+# images d'un coup). Les images d'un même à-coup partaient au même instant,
+# donc identiques : 15,7 nouvelles images/s sur 30, au lieu de 27 sans webcam.
+# En mode --steady, chaque image est horodatée par son rang. Mesuré : ffmpeg
+# lit avec ~0,5 s de retard constant sur l'échéance du tick (le temps d'ouvrir
+# webcam et son après la 1re image : c'est ce retard qui garde le son calé),
+# plus les à-coups (≤ 0,15 s). Le métronome vise donc l'échéance + le plus
+# petit retard des 2 dernières secondes : des images régulières, jamais plus
+# récentes que la capture, et le son reste calé (à ~0,1 s près).
+RECENT = []                  # [(instant de capture, image)], du plus ancien au plus récent
+RECENT_KEEP = 0.4
+RECENT_GAP = 0.5 / FPS
+
+
+def keep_recent(ring, t, frame, keep=RECENT_KEEP, gap=RECENT_GAP):
+    # Trop proche de la dernière gardée : ignorée (LAST garde la plus récente).
+    if ring and t - ring[-1][0] < gap:
+        return
+    ring.append((t, frame))
+    while len(ring) > 1 and ring[0][0] < t - keep:
+        ring.pop(0)
+
+
+_PTS0 = {}
+
+
+def capture_time(pts, now=None):
+    """Instant de capture (horloge monotonic) d'après l'horodatage GStreamer
+    de l'image : le rappel Python peut arriver en retard ou par paquets, son
+    heure d'arrivée ne dit pas quand l'image a été prise."""
+    now = time.monotonic() if now is None else now
+    if not isinstance(pts, int) or pts < 0 or pts >= 2 ** 63:
+        return now                           # pas d'horodatage (CLOCK_TIME_NONE)
+    if "pts" not in _PTS0:
+        _PTS0.update(pts=pts, t=now)
+    t = _PTS0["t"] + (pts - _PTS0["pts"]) / 1e9
+    if abs(t - now) > 1.0:                   # horloge relancée : on se recale
+        _PTS0.update(pts=pts, t=now)
+        t = now
+    return t
+
+
+class SteadyTarget:
+    """Instant de capture visé pour un tick : échéance + plus petit retard
+    observé sur `window` ticks (au moment du choix)."""
+
+    def __init__(self, window=60):
+        self.window = window
+        self.lags = []
+
+    def __call__(self, now, due):
+        self.lags.append(now - due)
+        if len(self.lags) > self.window:
+            self.lags.pop(0)
+        return due + min(self.lags)
+
+
+def frame_at(ring, t, fallback):
+    """L'image la plus récente capturée au plus tard à `t`. Plus ancienne que
+    tout ce qu'on garde : la plus ancienne. Rien en réserve : `fallback`."""
+    best = None
+    for ts, frame in list(ring):   # copie : le thread de capture ajoute pendant ce temps
+        if ts > t:
+            break
+        best = frame
+    if best is not None:
+        return best
+    return ring[0][1] if ring else fallback
+
 
 def start_metronome():
     """Garantit 30 images/s dans le tuyau, quoi que fasse la capture.
@@ -393,7 +463,9 @@ def start_metronome():
         # dont combien de nouvelles (pas la répétition de la précédente), et
         # temps passé dans l'écriture : une écriture longue = ffmpeg ne lit
         # pas assez vite et le tuyau est plein.
-        st = {"t": time.monotonic(), "n": 0, "new": 0, "w": 0.0, "wmax": 0.0, "prev": None}
+        st = {"t": time.monotonic(), "n": 0, "new": 0, "w": 0.0, "wmax": 0.0, "prev": None,
+              "lag": 0.0}
+        target = SteadyTarget(int(2 * FPS))
         while True:
             nxt += period
             delay = nxt - time.monotonic()
@@ -402,11 +474,17 @@ def start_metronome():
             elif not STEADY_MODE or delay < -1.0:
                 nxt = time.monotonic()       # en retard : on repart, sans rafale
             try:
-                frame = (BRB["frame"] or PAUSE_FRAME) if BRB["on"] else LAST["frame"]
+                if BRB["on"]:
+                    frame = BRB["frame"] or PAUSE_FRAME
+                elif STEADY_MODE:
+                    frame = frame_at(RECENT, target(time.monotonic(), nxt), LAST["frame"])
+                else:
+                    frame = LAST["frame"]
                 t0 = time.monotonic()
                 write_frame(OUT_FD, frame)
                 t1 = time.monotonic()
                 st["n"] += 1
+                st["lag"] = max(st["lag"], t1 - nxt)
                 st["new"] += frame is not st["prev"]
                 st["prev"] = frame
                 st["w"] += t1 - t0
@@ -416,8 +494,9 @@ def start_metronome():
                     log.info(f"envoi à ffmpeg : {st['n'] / dt:.1f} images/s dont "
                              f"{st['new'] / dt:.1f} nouvelles, écriture "
                              f"{1000 * st['w'] / max(1, st['n']):.1f} ms en moyenne "
-                             f"({1000 * st['wmax']:.0f} ms max)")
-                    st.update(t=t1, n=0, new=0, w=0.0, wmax=0.0)
+                             f"({1000 * st['wmax']:.0f} ms max)"
+                             + (f", retard {1000 * st['lag']:.0f} ms max" if STEADY_MODE else ""))
+                    st.update(t=t1, n=0, new=0, w=0.0, wmax=0.0, lag=0.0)
             except BrokenPipeError:
                 graceful_exit("tuyau fermé par ffmpeg")
             except OSError:
@@ -803,6 +882,8 @@ def run_backend(backend, node, display):
                 # enregistrement a fait boucler l'audio de tout le système, sans
                 # erreur PipeWire mesurable ensuite ; précaution, cause non prouvée.)
                 LAST["frame"] = data
+                if STEADY_MODE:
+                    keep_recent(RECENT, capture_time(buf.pts), data)
             else:
                 os.write(dev_fd, data)
         except BrokenPipeError:

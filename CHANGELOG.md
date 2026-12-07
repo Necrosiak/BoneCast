@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.8.10 — 2026-12-07
+
+### Fixes
+
+- **With the webcam on, the game was sent at about half its frame rate.** With a webcam, ffmpeg reads the game picture in bursts: it waits 60 to 140 ms, then takes 2 to 4 pictures at once. BoneCast sent the latest captured picture at each read, so a burst sent the same picture several times. Measured on a BC-250 with a game running and a real webcam: only 53% of the stream's pictures showed a new game picture (15.7 new per second out of 30), and the webcam froze for up to 0.9 s. BoneCast now keeps the last 0.4 s of captured pictures, dated by their capture time, and sends at each tick the one taken at the right moment. The picture keeps its timing relative to the sound: it follows the actual read delay, so it can lag by about 0.1 s at most (estimated from the measured delays, not measured on a live). Same test after the fix: 94% new game pictures (30 new per second sent), and no webcam freeze longer than one picture ([#17](https://github.com/Necrosiak/BoneCast/issues/17)).
+- The game-picture log line now also gives the read delay of ffmpeg when the webcam is on.
+
+Validation: new unit tests cover bursts, the read delay and capture timestamps. Measured on the BC-250 with Cronos: The New Dawn and a Logitech StreamCam, as local recordings. Not yet tested on a Steam Deck or with the cameras from the report.
+
 ## 0.8.9 — 2026-12-06
 
 ### Fixes
