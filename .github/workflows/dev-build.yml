@@ -34,6 +34,11 @@ jobs:
           pnpm i --frozen-lockfile
           pnpm run build
 
+      - name: Type-check sources
+        # --types react : les types Node fournis font échouer tsc avant même
+        # de lire src/ ; sans ce réglage, la vérification ne contrôlait rien.
+        run: pnpm exec tsc --noEmit --skipLibCheck --types react
+
       - name: Test menu and expanded view lifecycle
         run: |
           node tests/steam-menu-lifecycle.test.cjs

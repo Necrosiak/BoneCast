@@ -95,7 +95,7 @@ export function IconBtn({ color, active, disabled, title, onClick, children }: a
       onGamepadBlur={() => setFocused(false)}
       style={{
         height: 40, width: 44, minWidth: 44, padding: 0, margin: 0, boxSizing: "border-box",
-        display: "flex", alignItems: "center", justifyContent: "center", position: "relative",
+        display: "flex", alignItems: "center", justifyContent: "center",
         borderRadius: 6, color: "#fff",
         background: active ? c : "rgba(255,255,255,0.06)",
         opacity: disabled ? 0.5 : 1,
