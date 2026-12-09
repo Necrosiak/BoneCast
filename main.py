@@ -1976,6 +1976,7 @@ class Plugin:
         if cls._input_queue_ok is None:
             from asyncio import create_subprocess_exec, wait_for
             from subprocess import DEVNULL
+            p = None
             try:
                 p = await create_subprocess_exec(
                     "ffmpeg", "-hide_banner", "-loglevel", "error",
@@ -1985,6 +1986,16 @@ class Plugin:
                 cls._input_queue_ok = (await wait_for(p.wait(), timeout=10)) == 0
             except Exception:
                 cls._input_queue_ok = False
+            finally:
+                # wait_for cancels wait(), not the child. Also clean up when
+                # the plugin is unloaded while probing, without swallowing
+                # CancelledError or leaving an FFmpeg process behind.
+                if p is not None and p.returncode is None:
+                    try:
+                        p.kill()
+                    except ProcessLookupError:
+                        pass
+                    await p.wait()
             logger.info(f"[stream] thread_queue_size en entrée = "
                         f"{'accepté' if cls._input_queue_ok else 'refusé (ffmpeg récent)'}")
         return ["-thread_queue_size", "512"] if cls._input_queue_ok else []
@@ -2466,7 +2477,13 @@ class Plugin:
             if not cin:
                 # Pas de caméra : le live part quand même, sans incrustation.
                 logger.warning("[webcam] aucune caméra utilisable : live sans webcam")
-        steady = bool(cin)
+        # A microphone is opened even when initially muted. Its second audio
+        # input can make FFmpeg read video in bursts just like a webcam.
+        # Resolve it before choosing the timestamps, so the feeder and FFmpeg
+        # agree on frame-count timing whenever another live input is present.
+        s = await cls._default_source()
+        mic_src = s if s and not s.startswith("@") else None
+        steady = bool(cin or mic_src or (discord_on and disc_mon))
         args = ["ffmpeg", "-hide_banner", "-loglevel", "warning", "-nostats",
                 "-progress", "pipe:1", "-fflags", "+genpts",
                 *tq, *([] if steady else ["-use_wallclock_as_timestamps", "1"]),
@@ -2480,12 +2497,9 @@ class Plugin:
         # si le réglage est désactivé, pour pouvoir l'activer en direct.
         # Avant, réglage désactivé = micro absent du live, et l'activer ensuite
         # ne faisait rien avant le prochain live.
-        mic_src = None
         mic_idx = None
         mic_on = bool(st.get("mic"))
-        s = await cls._default_source()
-        if s and not s.startswith("@"):
-            mic_src = s
+        if mic_src:
             args += [*tq, *cls._PULSE_IN, "-i", mic_src]
             audio_idx.append(nxt); mic_idx = nxt; nxt += 1
         if discord_on and disc_mon:
@@ -2598,6 +2612,7 @@ class Plugin:
         args += cam_out                        # 2e sortie : images d'aperçu de la webcam
         logger.info(f"[stream] encodeur={enc} {w or 'source'}x{h or ''}@{fps} "
                     f"{vb}kbps mic={bool(mic_src)}{'' if mic_on or not mic_src else '(coupé)'} discord={bool(discord_on and disc_mon)} "
+                    f"timing={'steady' if steady else 'wallclock'} "
                     f"record={cls._record_path or '-'} record_only={record_only}")
         rfd, wfd = os.pipe()
         try:

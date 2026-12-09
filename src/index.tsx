@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 // #25 : menu déroulant de Decky qui rend le focus manette à son bouton après
 // un choix (voir components/FocusSafeDropdown.tsx). Le composant maison de la
 // 0.8.7 (components/SettingDropdown.tsx) n'est plus utilisé.
-import { FocusSafeDropdown as DropdownItem } from "./components/FocusSafeDropdown";
+import { FocusSafeDropdown as DropdownItem, disposeDropdownFocus } from "./components/FocusSafeDropdown";
 import {
   staticClasses,
   PanelSection,
@@ -1783,6 +1783,7 @@ export default definePlugin(() => {
     icon: <BoneCastIcon />,
     content: <Content />,
     onDismount() {
+      disposeDropdownFocus();
       deferredExpanded.cancel();
       removeMenu();
       routerHook.removeRoute("/bonecast");

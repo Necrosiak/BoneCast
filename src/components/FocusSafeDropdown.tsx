@@ -74,34 +74,48 @@ export function refocusAfterMenu(doc: Document | null, id: string,
   // celui-ci est une page d'arrière-plan dont Chromium freine les minuteries
   // (vérifié sur la BC-250 : plus aucun tour après la fermeture du menu).
   const win = doc.defaultView ?? window;
+  pendingFocus.get(doc)?.();
+  const stop = () => {
+    win.clearInterval(timer);
+    if (pendingFocus.get(doc) === stop) pendingFocus.delete(doc);
+  };
   const timer = win.setInterval(() => {
     const now = Date.now();
-    if (now - started > forMs) { win.clearInterval(timer); return; }
+    if (now - started > forMs) { stop(); return; }
     const { tree, el } = navState();
     if (tree !== panel) { sawMenu = true; return; }     // menu ouvert
     if (!sawMenu) return;                               // pas encore ouvert
     back ||= now;
-    if (now - back > settleMs) { win.clearInterval(timer); return; }
+    if (now - back > settleMs) { stop(); return; }
     const box = current();
-    if (!el || !box || box.contains(el)) return;
-    win.clearInterval(timer);
+    if (!box || (el && box.contains(el))) return;
+    stop();
     const btn = box.querySelector("button, .DialogButton, [role=button]") as HTMLElement | null;
     if (btn && !takeNavFocus(btn)) btn.focus();
   }, everyMs);
+  pendingFocus.set(doc, stop);
 }
 
 // Un seul écouteur par document (le panneau QAM ou la vue agrandie) : il
 // survit aux redessins du panneau, contrairement à un écouteur posé sur un
 // élément qui peut être remplacé.
-const watchedDocs = new WeakSet<Document>();
+const pendingFocus = new Map<Document, () => void>();
+const watchedDocs = new Map<Document, EventListener>();
+export function disposeDropdownFocus() {
+  for (const stop of pendingFocus.values()) stop();
+  pendingFocus.clear();
+  for (const [doc, handler] of watchedDocs) doc.removeEventListener("click", handler, true);
+  watchedDocs.clear();
+}
 function watchDocument(doc: Document | null | undefined) {
   if (!doc || watchedDocs.has(doc)) return;
-  watchedDocs.add(doc);
-  doc.addEventListener("click", (e) => {
+  const handler: EventListener = (e) => {
     const box = (e.target as HTMLElement | null)?.closest?.("[data-bc-dropdown]");
     const id = box?.getAttribute("data-bc-dropdown");
     if (id) refocusAfterMenu(doc, id);
-  }, true);
+  };
+  watchedDocs.set(doc, handler);
+  doc.addEventListener("click", handler, true);
 }
 
 export function FocusSafeDropdown(props: DropdownItemProps) {

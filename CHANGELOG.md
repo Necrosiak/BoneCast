@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.8.11 — 2026-12-09
+
+### Fixes
+
+- **With a microphone or Discord audio in the live, the sound could lag behind the picture.** Without a webcam, BoneCast dated the game pictures by their arrival time in ffmpeg, while a second live input (the microphone, even muted, or the separate Discord audio) makes ffmpeg read them late and in bursts. BoneCast now uses the same steady timing as with the webcam (0.8.10) whenever such an input is in the live. Lab test on a BC-250 at 60 FPS, with a flash and a beep produced at the same instant every second: the sound came 300 ms after the picture before, 0 ms after; every picture still reached the stream (99% new pictures in both cases). This may also be behind the choppy lives in [#16](https://github.com/Necrosiak/BoneCast/issues/16) and [#26](https://github.com/Necrosiak/BoneCast/issues/26); that is not confirmed yet on a Steam Deck.
+- **Drop-down menus: the focus could stay lost after a choice.** When Steam came back to the panel with no control focused, the drop-down did not take the focus back. It now does; opening another drop-down cancels the previous one's wait, and closing the plugin removes its listeners and timers ([#25](https://github.com/Necrosiak/BoneCast/issues/25)).
+- The ffmpeg check run before the first live is now stopped if it hangs or if the plugin is unloaded meanwhile, instead of staying in the background.
+- The stream log line now says which timing is used (`timing=steady` or `timing=wallclock`).
+
+Validation: new tests cover the timing choice, the drop-down focus and the ffmpeg check; all Python (74) and JavaScript tests pass. Not yet tested on a Steam Deck or with a real microphone.
+
 ## 0.8.10 — 2026-12-07
 
 ### Fixes

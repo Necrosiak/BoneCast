@@ -176,6 +176,71 @@ class FfmpegInputTests(unittest.TestCase):
     def test_pulse_inputs_use_20ms_fragments(self):
         self.assertEqual(Plugin._PULSE_IN, ["-fragment_size", "3840", "-f", "pulse"])
 
+    def test_timed_out_probe_is_killed_and_reaped(self):
+        Plugin._input_queue_ok = None
+        proc = types.SimpleNamespace(returncode=None, kill=mock.Mock(),
+                                     wait=mock.AsyncMock(return_value=0))
+
+        async def timeout(awaitable, timeout):
+            await awaitable
+            raise TimeoutError()
+
+        with mock.patch("asyncio.create_subprocess_exec", mock.AsyncMock(return_value=proc)), \
+             mock.patch("asyncio.wait_for", timeout):
+            self.assertEqual(asyncio.run(Plugin._input_queue()), [])
+        proc.kill.assert_called_once()
+        self.assertEqual(proc.wait.await_count, 2)
+
+    def test_cancelled_probe_is_reaped_without_swallowing_cancellation(self):
+        Plugin._input_queue_ok = None
+        proc = types.SimpleNamespace(returncode=None, kill=mock.Mock(),
+                                     wait=mock.AsyncMock(return_value=0))
+
+        async def cancel(awaitable, timeout):
+            await awaitable
+            raise asyncio.CancelledError()
+
+        with mock.patch("asyncio.create_subprocess_exec", mock.AsyncMock(return_value=proc)), \
+             mock.patch("asyncio.wait_for", cancel):
+            with self.assertRaises(asyncio.CancelledError):
+                asyncio.run(Plugin._input_queue())
+        proc.kill.assert_called_once()
+        self.assertEqual(proc.wait.await_count, 2)
+        self.assertIsNone(Plugin._input_queue_ok)
+
+
+class StreamTimingTests(unittest.TestCase):
+    def test_microphone_uses_frame_timestamps_even_when_initially_muted(self):
+        from contextlib import ExitStack
+        for source, discord in ((None, False), ("@DEFAULT_SOURCE@", False), ("test-mic", False), (None, True)):
+            with self.subTest(source=source, discord=discord), ExitStack() as stack:
+                for name, result in {
+                    "_gst_python_hint": None, "_default_monitor": "test.monitor",
+                    "_default_source": source, "_capture_size": (1280, 720),
+                    "_x264_available": True, "_input_queue": [],
+                }.items():
+                    stack.enter_context(mock.patch.object(Plugin, name, mock.AsyncMock(return_value=result)))
+                stack.enter_context(mock.patch.object(Plugin, "_load_cfg", return_value={}))
+                settings = {**Plugin._STREAM_DEFAULTS, "encoder": "software", "mic": False, "discord_audio": discord}
+                stack.enter_context(mock.patch.object(Plugin, "_shared_stream", return_value=settings))
+                stack.enter_context(mock.patch.object(Plugin, "_steamcord_present", return_value=discord))
+                stack.enter_context(mock.patch.object(Plugin, "_audio_bridge_start", mock.AsyncMock(return_value="discord.monitor")))
+                stack.enter_context(mock.patch("asyncio.sleep", mock.AsyncMock()))
+                stack.enter_context(mock.patch.object(Plugin, "_new_record_path", return_value="/tmp/not-created.mkv"))
+                stack.enter_context(mock.patch.object(Plugin, "_stream_proc", None))
+                stack.enter_context(mock.patch.object(Plugin, "_cam_preview_size", None))
+                proc = types.SimpleNamespace(returncode=None, pid=12345,
+                                             stdout=FakeStream([]), stderr=FakeStream([]))
+                spawn = stack.enter_context(mock.patch("asyncio.create_subprocess_exec", mock.AsyncMock(return_value=proc)))
+                feeder = stack.enter_context(mock.patch.object(Plugin, "_start_camera_feeder", mock.AsyncMock()))
+                stack.enter_context(mock.patch.object(module, "create_task", side_effect=lambda coro: coro.close()))
+                result = asyncio.run(Plugin._start_stream_unlocked(record_only=True))
+                self.assertTrue(result["ok"], result)
+                args = spawn.await_args.args
+                expected_steady = source == "test-mic" or discord
+                self.assertEqual("-use_wallclock_as_timestamps" in args, not expected_steady)
+                self.assertEqual(feeder.await_args.kwargs["steady"], expected_steady)
+
 
 class MixerTests(unittest.TestCase):
     def tearDown(self):
