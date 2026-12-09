@@ -221,6 +221,7 @@ class StreamTimingTests(unittest.TestCase):
                 }.items():
                     stack.enter_context(mock.patch.object(Plugin, name, mock.AsyncMock(return_value=result)))
                 stack.enter_context(mock.patch.object(Plugin, "_load_cfg", return_value={}))
+                stack.enter_context(mock.patch("shutil.which", return_value="/usr/bin/ffmpeg"))
                 settings = {**Plugin._STREAM_DEFAULTS, "encoder": "software", "mic": False, "discord_audio": discord}
                 stack.enter_context(mock.patch.object(Plugin, "_shared_stream", return_value=settings))
                 stack.enter_context(mock.patch.object(Plugin, "_steamcord_present", return_value=discord))
