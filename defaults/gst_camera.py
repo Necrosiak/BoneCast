@@ -777,26 +777,125 @@ def build_pipeline(backend, node=None, display=None):
     return pipe
 
 
+def source_frame_problem(expected, size, meta, corrupted=False):
+    """BoneCast #16 : au changement de jeu, la capture du Deck a envoyé quelques
+    images du jeu répétées en mosaïque. Une image dont la taille réelle ne
+    correspond pas au format annoncé par la source est relue avec le mauvais pas
+    de ligne, ce qui donne exactement ce motif. On écarte donc ces images.
+
+    expected = (largeur, hauteur, taille minimale en octets) d'après les caps de
+    la source, ou None si inconnu ; meta = (largeur, hauteur) de la métadonnée
+    vidéo du buffer, ou None. Renvoie la raison du rejet, ou None si l'image
+    est bonne."""
+    if corrupted:
+        return "image marquée corrompue par PipeWire"
+    if expected is None:
+        return None
+    width, height, min_size = expected
+    if meta is not None and (meta[0], meta[1]) != (width, height):
+        return f"image {meta[0]}x{meta[1]} pour une source annoncée en {width}x{height}"
+    if meta is None and min_size and size < min_size:
+        return f"image de {size} octets, {min_size} attendus pour {width}x{height}"
+    return None
+
+
+def _source_video_api():
+    """GstVideo, ou None s'il manque (la vérification est alors sautée)."""
+    try:
+        require_version("GstVideo", "1.0")
+        from gi.repository import GstVideo  # type: ignore
+        return GstVideo
+    except Exception:
+        return None
+
+
 def watch_source_rate(pipe, log_every=10.0):
     """Compte les images réellement LIVRÉES par la source (gamescope/X), avant
     que videorate ne les duplique pour tenir la cadence. C'est le chiffre qui
     dit si un live saccadé manque d'images à la capture (BoneCast #5 : 60 i/s
-    envoyées, ~8 différentes)."""
+    envoyées, ~8 différentes).
+
+    BoneCast #16 : journalise aussi chaque changement de format ou de taille de
+    la source, et écarte les images qui ne correspondent pas au format annoncé
+    (voir source_frame_problem). L'image précédente reste alors à l'antenne."""
     src = pipe.get_by_name("capsrc")
     pad = src.get_static_pad("src") if src is not None else None
     if pad is None:
         return
-    st = {"n": 0, "t": time.monotonic()}
+    gv = _source_video_api()
+    corrupted_flag = getattr(getattr(Gst, "BufferFlags", None), "CORRUPTED", None)
+    st = {"n": 0, "t": time.monotonic(), "expected": None, "sig": None,
+          "dropped": 0, "why": None, "bad_since": None, "trust": True}
 
-    def probe(_pad, _info):
-        st["n"] += 1
+    def on_caps(caps):
+        log.info(f"source : format {caps.to_string() if caps else '?'}")
+        st["expected"] = None
+        st["bad_since"], st["trust"] = None, True
+        if gv is None or caps is None:
+            return
+        try:
+            info = gv.VideoInfo.new_from_caps(caps)
+        except Exception:
+            info = None
+        if info is not None and info.width > 0 and info.height > 0:
+            st["expected"] = (info.width, info.height, info.size)
+
+    def probe(_pad, info):
+        if info.type & Gst.PadProbeType.EVENT_DOWNSTREAM:
+            ev = info.get_event()
+            if ev is not None and ev.type == Gst.EventType.CAPS:
+                on_caps(ev.parse_caps())
+            return Gst.PadProbeReturn.OK
+        buf = info.get_buffer()
+        if buf is None:
+            return Gst.PadProbeReturn.OK
+        meta = None
+        if gv is not None:
+            try:
+                m = gv.buffer_get_video_meta(buf)
+            except Exception:
+                m = None
+            if m is not None:
+                meta = (m.width, m.height)
+        size = buf.get_size()
+        corrupted = bool(corrupted_flag is not None and buf.has_flags(corrupted_flag))
+        sig = (size, meta)
+        if sig != st["sig"]:
+            if st["sig"] is not None:
+                log.info(f"source : image de {size} octets, métadonnée {meta or 'aucune'} "
+                         f"(avant : {st['sig'][0]} octets, {st['sig'][1] or 'aucune'})")
+            st["sig"] = sig
+        why = source_frame_problem(st["expected"], size, meta, corrupted)
         now = time.monotonic()
+        # Filet : si TOUTES les images sont écartées plus de 2 s, la règle se
+        # trompe sur cette source ; mieux vaut une image douteuse qu'un live figé.
+        if why and st["trust"]:
+            if st["bad_since"] is None:
+                st["bad_since"] = now
+            elif now - st["bad_since"] > 2.0:
+                st["trust"] = False
+                log.warning(f"source : toutes les images écartées depuis 2 s ({why}) "
+                            f"— vérification désactivée pour cette capture")
+        elif not why:
+            st["bad_since"] = None
+        if not st["trust"]:
+            why = None
+        if why:
+            if st["dropped"] == 0:
+                log.warning(f"source : image écartée ({why})")
+            st["dropped"] += 1
+            st["why"] = why
+        else:
+            st["n"] += 1
         if now - st["t"] >= log_every:
             log.info(f"capture : {st['n']} images reçues de la source en "
                      f"{now - st['t']:.0f} s ({st['n'] / (now - st['t']):.1f}/s)")
-            st["n"], st["t"] = 0, now
-        return Gst.PadProbeReturn.OK
-    pad.add_probe(Gst.PadProbeType.BUFFER, probe)
+            if st["dropped"]:
+                log.warning(f"capture : {st['dropped']} image(s) écartée(s) en "
+                            f"{now - st['t']:.0f} s, dernière raison : {st['why']}")
+            st["n"], st["t"], st["dropped"] = 0, now, 0
+        return Gst.PadProbeReturn.DROP if why else Gst.PadProbeReturn.OK
+    pad.add_probe(Gst.PadProbeType.BUFFER | Gst.PadProbeType.EVENT_DOWNSTREAM, probe)
 
 
 def run_backend(backend, node, display):

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.8.12 — 2026-12-09
+
+### Fixes
+
+- **Tiled game pictures on the stream at a game switch.** On a Steam Deck, the game's splash screen showed up four times side by side on the stream for a few seconds after a game launch, while the Deck's own screen was fine ([#16](https://github.com/Necrosiak/BoneCast/issues/16)). This pattern appears when a picture is read with the wrong line width, which happens if its real size does not match the format the capture announced. BoneCast now checks every captured picture against that format and drops the ones that do not match, or that PipeWire marks as corrupted; the previous picture stays on air instead. If every picture fails the check for more than 2 seconds, the check turns itself off for that capture, so the stream can never freeze because of it.
+- The log now records each change of format or size of the captured picture, and how many pictures were dropped and why, to find the cause if the tiling comes back.
+
+Validation: new tests cover the check; a GStreamer run with good, too-small and corrupted pictures keeps only the good ones, and the 2-second safety turns the check off as intended. All Python (80) and JavaScript tests pass. The tiling could not be reproduced on a BC-250 (1920×1080, no capture stop at game switches), so the fix is not confirmed on a Steam Deck yet.
+
 ## 0.8.11 — 2026-12-09
 
 ### Fixes
