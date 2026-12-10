@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.9.3 — 2026-12-11
+
+### New
+
+- **Stream health panel.** While live, the QAM shows how the stream is doing: time on air, real bitrate against the one you chose, frames per second and encoder speed, dropped and duplicated frames, GPU and CPU load, whether the game sound reaches the stream (with its level) and the state of your mic. A green, orange or red light sums it up. It is refreshed every 2 seconds, only while the menu is open. Idea and code by [dreemur-e](https://github.com/dreemur-e) ([#16](https://github.com/Necrosiak/BoneCast/issues/16)).
+
+### Fixes
+
+- **Tiled black-and-white picture after a game switch.** When the game changes, the Deck capture can switch between two picture formats while keeping the same size, and BoneCast only checked the frame size when the frame carried no size information, so frames of the old format went on air as a tiled pattern. The size is now always checked, and when the format changes without notice the capture restarts at once (at most twice in a row). Found and fixed by [dreemur-e](https://github.com/dreemur-e) ([#16](https://github.com/Necrosiak/BoneCast/issues/16)).
+
+Validation: new tests cover the format switch in both directions, padded frames, the health figures read from ffmpeg and the panel data; all Python (107) and JavaScript tests, type check and build pass. On a BC-250 the sound check costs no measurable CPU. dreemur-e ran these changes on a Steam Deck OLED; not yet run on a Deck in this release.
+
 ## 0.9.2 — 2026-12-10
 
 ### New
