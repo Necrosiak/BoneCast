@@ -28,7 +28,7 @@ BoneCast umieszcza wszystko, czego potrzebujesz do streamowania na **Twitch**, b
 - **Automatyczna kategoria gry** — odczytywana z uruchomionej gry Steam (działa też dla skrótów spoza Steam) i aktualizowana na bieżąco. Gdy gra nie ma pasującej kategorii Twitcha, używane jest *Just Chatting*.
 - **Przezroczysta nakładka czatu** — czat Twitcha (tylko do odczytu) rysowany **nad grą** w Trybie Gry (warstwa external-overlay gamescope), z emotkami natywnymi + **BTTV / 7TV / FFZ**. Pozycję, rozmiar i przezroczystość ustawiasz na żywo z QAM, a nakładka pozostaje widoczna nawet gdy Big Picture ma fokus. Suby, rajdy i bitsy (Twitch), Super Chaty i nowi członkowie (YouTube) pojawiają się jako wyróżnione karty *(0.5.0)*.
 - **📺 Oglądaj Twitcha nad grą** — do **czterech transmisji** wyświetlanych nad grą w Trybie gry. Twoje **obserwowane kanały na żywo** są na liście z miniaturą i liczbą widzów: dotknij i transmisja rusza. Układ, rozmiar, krycie i liczbę klatek ustawiasz w QAM; wybierasz, **czyj dźwięk** słyszysz, z osobną głośnością, zawsze na domyślnym wyjściu audio. *(Obserwowane kanały wymagają jednorazowego ponownego połączenia z Twitchem po aktualizacji, aby nadać nowe uprawnienie.)*
-- **🎬 Błyskawiczne klipy** — podczas transmisji jeden przycisk wycina ostatnie ~30 sekund przez API Twitcha; klip pojawia się na Twoim panelu po około 15 sekundach.
+- **🎬 Błyskawiczne klipy** — podczas transmisji jeden przycisk wycina ostatnie 15, 30, 45 lub 60 sekund (do wyboru) przez API Twitcha; klip pojawia się na Twoim panelu po około 15 sekundach.
 - **💬 Pisz na własnym czacie** — wysyłaj wiadomości na swój czat Twitcha prosto z QAM, bez żonglowania klawiaturą nad pulpitem.
 - **⏸️ Tryb BRB** — jedno naciśnięcie zastępuje obraz gry czystym ekranem pauzy i wycisza mikrofon; kolejne przywraca grę. Transmisja nigdy się nie zrywa. **Własny ekran pauzy** *(0.5.0)*: w trybie pulpitu umieść obraz o nazwie `brb.png` w folderze `BoneCast-BRB` w folderze domowym. Także animowany *(0.5.1)*: `brb.mp4`, `brb.webm` lub `brb.gif`, w pętli.
 - **⏺️ Nagrywanie lokalne** — zapisz sesję jako MKV w `~/Wideo/BoneCast/`, równolegle do transmisji na żywo lub **w ogóle bez streamowania** (bez udziału klucza streamowania). Zapisuj w pamięci wewnętrznej, na karcie SD lub na dysku zewnętrznym *(0.5.1)*.
@@ -98,6 +98,8 @@ równie cenne.
 Stworzone i utrzymywane przez **Necrosiak**. Część pakietu wtyczek Necrosiak dla Trybu Gry Steam. Podziękowania dla [dreemur-e](https://github.com/dreemur-e) za testy na Steam Deck OLED, pomysły do YouTube i strażnika przechwytywania, który usunął zamrożony obraz ([#1](https://github.com/Necrosiak/BoneCast/issues/1)).
 
 Dziękuję też [dreemur-e](https://github.com/dreemur-e) za zgłoszenia dotyczące mikrofonu, tytułu i przycięć ([#2](https://github.com/Necrosiak/BoneCast/issues/2), poprawione w v0.5.9) oraz pomysł z TikTokiem, z którego powstał własny RTMP ([#4](https://github.com/Necrosiak/BoneCast/issues/4), v0.6.0); [numeraltrace](https://github.com/numeraltrace) za prośbę o kamerę ([#3](https://github.com/Necrosiak/BoneCast/issues/3), v0.7.0); oraz [objectivecause](https://github.com/objectivecause) za testy nakładki czatu na SteamOS na Legion Go S ([#5](https://github.com/Necrosiak/BoneCast/issues/5), v0.7.1 i v0.7.2).
+
+Dziękuję [th3tricster](https://github.com/th3tricster) za pomysł z długością klipów ([#30](https://github.com/Necrosiak/BoneCast/issues/30), v0.8.13).
 
 ## Informacja o AI
 

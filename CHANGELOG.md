@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.13 — 2026-12-10
+
+### New
+
+- **Choose how long your Twitch clips are.** A "Clip length" menu in the Twitch tab offers 15, 30, 45 or 60 seconds; the Clip! button then asks Twitch for that length. Twitch cuts the clip itself, so it costs nothing on the device: no extra encoding or upload. The default stays 30 seconds, as before ([#30](https://github.com/Necrosiak/BoneCast/issues/30)).
+
+Validation: new tests check the length sent to Twitch, the default and the refused values; all Python (83) and JavaScript tests, type check and build pass. Not yet tested with a real clip on a live.
+
 ## 0.8.12 — 2026-12-09
 
 ### Fixes
