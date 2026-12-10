@@ -82,6 +82,20 @@ except Exception as _e:                       # best-effort : le plugin survit s
     updater = None
 
 
+def _load_alert_feed():
+    """#28 : module des alertes, dans twitch_overlay/ (jamais à la racine du
+    plugin : l'updater ne peut pas y créer de fichier)."""
+    for base in (Path(DECKY_PLUGIN_DIR) / "twitch_overlay",
+                 Path(DECKY_PLUGIN_DIR) / "defaults" / "twitch_overlay"):
+        f = base / "alert_feed.py"
+        if f.exists():
+            spec = _ilu.spec_from_file_location("bc_alert_feed", str(f))
+            mod = _ilu.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            return mod
+    raise FileNotFoundError("alert_feed.py")
+
+
 # Nombre de vérifications de release et délai entre deux. La vérif part quelques
 # secondes après le backend, c'est-à-dire souvent AVANT que le réseau soit
 # joignable : les journaux de la machine de test montrent trois démarrages sur
@@ -230,6 +244,7 @@ class Plugin:
     _cam_preview_proc = None                   # aperçu de la webcam à l'écran (cam_preview.py)
     _cam_preview_size = None                   # taille des images d'aperçu écrites par ffmpeg
     _record_only = False                       # session sans RTMP (enregistrement seul)
+    _alert_feed = None                         # #28 : page d'alertes incrustée dans le live
     # ── Pont audio Discord (activable si Steamcord présent) ───────────────────
     _DISCORD_SINK = "bonecast_discord"         # sink dédié à la voix Discord
     _ba_modules = []                           # modules pactl chargés (null-sink+loopback)
@@ -307,6 +322,8 @@ class Plugin:
             "title": cfg.get("title", ""),
             "game_name": cfg.get("game_name", ""),
             "clip_duration": cls._clip_duration(cfg),
+            # #28 : jamais l'adresse elle-même (elle contient le jeton du service).
+            "alerts": cls._alerts_public(cfg),
             # Chaîne de l'overlay : override manuel sinon = ta propre chaîne (login OAuth).
             "channel": cfg.get("channel") or oauth.get("login", ""),
             "overlay_on": ov_pf == "twitch",
@@ -1092,6 +1109,57 @@ class Plugin:
             return {"ok": False, "error": "missing_scope",
                     "detail": (body or {}).get("message", "")}
         return None
+
+    # ── Alertes (#28) ────────────────────────────────────────────────────────
+    @classmethod
+    def _alerts_cfg(cls, cfg=None):
+        a = (cfg if cfg is not None else cls._load_cfg()).get("alerts") or {}
+        return {"on": bool(a.get("on")), "url": a.get("url") or ""}
+
+    @classmethod
+    def _alerts_public(cls, cfg=None):
+        a = cls._alerts_cfg(cfg)
+        host = ""
+        if a["url"]:
+            try:
+                host = _load_alert_feed().url_host(a["url"])
+            except Exception:
+                host = "?"
+        return {"on": a["on"], "url_set": bool(a["url"]), "host": host,
+                "active": cls._alert_feed is not None}
+
+    @classmethod
+    async def set_alerts(cls, settings=None):
+        """Adresse de l'Alert Box (StreamElements, Streamlabs…) et interrupteur.
+        url "" = effacer. Prise en compte au prochain live."""
+        if not isinstance(settings, dict):
+            return {"ok": False, "error": "invalid"}
+        cfg = cls._load_cfg()
+        a = cls._alerts_cfg(cfg)
+        if "url" in settings and settings["url"] is not None:
+            raw = str(settings["url"]).strip()
+            if raw:
+                url = _load_alert_feed().safe_alert_url(raw)
+                if not url:
+                    return {"ok": False, "error": "invalid_url"}
+                a["url"] = url
+                a["on"] = True
+            else:
+                a["url"], a["on"] = "", False
+        if settings.get("on") is not None:
+            a["on"] = bool(settings["on"]) and bool(a["url"])
+        cfg["alerts"] = a
+        cls._save_cfg(cfg)
+        return {"ok": True, "alerts": cls._alerts_public(cfg)}
+
+    @classmethod
+    async def _stop_alerts(cls):
+        feed, cls._alert_feed = cls._alert_feed, None
+        if feed is not None:
+            try:
+                await feed.stop()
+            except Exception as e:
+                logger.warning(f"[alertes] arrêt : {e!r}")
 
     # #30 : durée du clip, choisie dans l'onglet Twitch. Twitch accepte de 5 à
     # 60 s (30 par défaut) via le paramètre `duration` de POST /helix/clips.
@@ -2507,7 +2575,10 @@ class Plugin:
         # agree on frame-count timing whenever another live input is present.
         s = await cls._default_source()
         mic_src = s if s and not s.startswith("@") else None
-        steady = bool(cin or mic_src or (discord_on and disc_mon))
+        # #28 : alertes = une entrée de plus, horodatée par son rang comme le jeu.
+        al = cls._alerts_cfg(cfg)
+        alerts_on = bool(al["on"] and al["url"] and not record_only)
+        steady = bool(cin or mic_src or (discord_on and disc_mon) or alerts_on)
         args = ["ffmpeg", "-hide_banner", "-loglevel", "warning", "-nostats",
                 "-progress", "pipe:1", "-fflags", "+genpts",
                 *tq, *([] if steady else ["-use_wallclock_as_timestamps", "1"]),
@@ -2529,6 +2600,21 @@ class Plugin:
         if discord_on and disc_mon:
             args += [*tq, *cls._PULSE_IN, "-i", disc_mon]
             audio_idx.append(nxt); nxt += 1
+        # #28 : images de la page d'alertes (PNG avec transparence), lues sur un
+        # 2e tuyau. Dernière entrée : les numéros des autres ne changent pas.
+        al_rfd = al_wfd = al_idx = None
+        al_fps = min(30, int(cap_fps))
+        if alerts_on:
+            al_rfd, al_wfd = os.pipe()
+            al_idx = nxt; nxt += 1
+            # Datées à leur arrivée : une image sautée ne décale jamais la suite.
+            # Pas d'analyse de l'entrée : sinon ffmpeg lit plusieurs secondes
+            # d'alertes avant de démarrer, bloque la capture pendant ce temps
+            # et garde ensuite les alertes en retard sur le jeu (mesuré).
+            args += [*tq, "-use_wallclock_as_timestamps", "1",
+                     "-probesize", "2048", "-analyzeduration", "0", "-reinit_filter", "0",
+                     "-f", "image2pipe", "-c:v", "png",
+                     "-framerate", str(al_fps), "-i", f"pipe:{al_rfd}"]
         cam_graph = None
         cam_out = []
         cls._cam_zmq_port = None
@@ -2608,8 +2694,25 @@ class Plugin:
             mix = pre + "".join(labels)
             agraph = (f"{mix}amix=inputs={len(audio_idx)}:duration=longest:dropout_transition=0[mx];"
                       f"[mx]aresample=async=1:first_pts=0[aout]")
-        vgraph = (f"{cam_graph},{','.join(vf)}[vout]" if cam_graph
-                  else f"[0:v]{','.join(vf)}[vout]")
+        if al_idx is not None:
+            # Couche des alertes posée sur le jeu (et la webcam), avant la mise
+            # à l'échelle de l'encodeur. eof_action=pass : si la page s'arrête,
+            # le live continue sans elle.
+            base = cam_graph or "[0:v]setpts=PTS-STARTPTS"
+            # Pas de mise à l'échelle : la page arrive déjà à la taille de
+            # l'image, et au repos ce n'est qu'un PNG de 2×2 (presque gratuit).
+            # format=yuv420 : mélange dans le format de l'encodeur (mesuré :
+            # format=auto doublait le coût sur une image yuyv422).
+            # scale … eval=frame : la page passe de 2×2 à la taille de l'image
+            # et retour ; sans lui, ffmpeg 9.0 garde sa 1re taille (2×2) et
+            # l'alerte n'apparaît jamais (mesuré sur la BC-250).
+            vgraph = (f"[{al_idx}:v]setpts=PTS-STARTPTS,scale=w=iw:h=ih:eval=frame,"
+                      f"format=yuva420p[bcal];"
+                      f"{base}[bcpre];[bcpre][bcal]overlay@bcalert=0:0:eof_action=pass"
+                      f":format=yuv420,{','.join(vf)}[vout]")
+        else:
+            vgraph = (f"{cam_graph},{','.join(vf)}[vout]" if cam_graph
+                      else f"[0:v]{','.join(vf)}[vout]")
         # Deux graphes séparés (BoneCast #5/#10, mesuré le 30/11) : dans un
         # graphe commun, le mélange audio retenait la lecture des images
         # (13 images/s au lieu de 60 avec le son du jeu + le micro).
@@ -2637,6 +2740,7 @@ class Plugin:
         logger.info(f"[stream] encodeur={enc} {w or 'source'}x{h or ''}@{fps} "
                     f"{vb}kbps mic={bool(mic_src)}{'' if mic_on or not mic_src else '(coupé)'} discord={bool(discord_on and disc_mon)} "
                     f"timing={'steady' if steady else 'wallclock'} "
+                    f"alertes={'oui' if alerts_on else 'non'} "
                     f"record={cls._record_path or '-'} record_only={record_only}")
         rfd, wfd = os.pipe()
         try:
@@ -2644,7 +2748,15 @@ class Plugin:
             # écrit dans l'autre bout ; le parent ferme ses deux copies ensuite,
             # sinon ffmpeg ne verrait jamais la fin du flux.
             cls._stream_proc = await create_subprocess_exec(
-                *args, stdin=rfd, stdout=PIPE, stderr=PIPE, env=bcenv.user_env())
+                *args, stdin=rfd, stdout=PIPE, stderr=PIPE, env=bcenv.user_env(),
+                pass_fds=(al_rfd,) if al_rfd is not None else ())
+            if al_rfd is not None:
+                os.close(al_rfd); al_rfd = None
+                await cls._stop_alerts()
+                cls._alert_feed = _load_alert_feed().AlertFeed(
+                    al["url"], (cap_w, cap_h), al_fps, logger)
+                cls._alert_feed.start(al_wfd)          # le fil d'écriture ferme ce bout
+                al_wfd = None
             await cls._start_camera_feeder(wfd, (cap_w, cap_h), cap_fps, steady=steady)
             os.close(rfd); os.close(wfd)
             rfd = wfd = None
@@ -2671,7 +2783,7 @@ class Plugin:
             return {"ok": True}
         except Exception as e:
             logger.warning(f"[stream] start failed: {e!r}")
-            for fdx in (rfd, wfd):
+            for fdx in (rfd, wfd, al_rfd, al_wfd):
                 if fdx is not None:
                     try:
                         os.close(fdx)
@@ -2680,6 +2792,7 @@ class Plugin:
             if cls._stream_proc is not None and cls._stream_proc.returncode is None:
                 cls._stream_proc.kill()
             cls._stream_proc = None
+            await cls._stop_alerts()
             await cls._stop_camera_feeder()
             await cls._audio_bridge_stop()       # ne pas laisser Vesktop déplacé
             cls._reset_mic_state()
@@ -3250,6 +3363,7 @@ class Plugin:
         # (La capture est déjà arrêtée proprement AVANT ffmpeg, plus haut.)
         await cls.brb_stop()
         await cls._stop_camera_feeder()
+        await cls._stop_alerts()                 # #28 : ferme la page d'alertes
         await cls._audio_bridge_stop()           # remet Vesktop sur la vraie sortie
         cls._reset_mic_state()
         rec = cls._record_path

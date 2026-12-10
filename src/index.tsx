@@ -1118,12 +1118,69 @@ function WebcamQuick() {
 }
 
 // Réglages communs aux lives : dossier des vidéos, reprise, écran pause.
+// #28 : alertes d'un service (Alert Box de StreamElements, Streamlabs…),
+// posées sur l'image du live seulement. L'adresse contient le jeton du
+// service : elle n'est jamais renvoyée par le backend, comme une clé de stream.
+function AlertsSetting() {
+  const [al, setAl] = useState<any>({});
+  const [urlInput, setUrlInput] = useState("");
+  const [msg, setMsg] = useState("");
+  const refresh = () =>
+    call<[], any>("get_config").then((c: any) => setAl(c?.alerts || {})).catch(() => {});
+  useEffect(() => { refresh(); }, []);
+  const save = async (patch: any) => {
+    setMsg("");
+    const r: any = await call<[any], any>("set_alerts", patch).catch(() => null);
+    if (!r?.ok) setMsg(r?.error === "invalid_url" ? t("err_alerts_url") : t("err_generic"));
+    else { setAl(r.alerts || {}); if (patch.url !== undefined) setMsg(t("custom_saved")); }
+  };
+  return (
+    <>
+      <PanelSectionRow>
+        <div style={{ fontSize: 11, opacity: 0.75, color: "#fff", lineHeight: 1.5 }}>
+          {t("alerts_intro")}
+        </div>
+      </PanelSectionRow>
+      <PanelSectionRow>
+        <TextField label={t("alerts_url_label")} value={urlInput} bIsPassword
+          placeholder={al.url_set ? t("alerts_saved_for", { host: al.host || "?" }) : "https://…"}
+          onChange={(e: any) => setUrlInput(e?.target?.value ?? "")} />
+      </PanelSectionRow>
+      <PanelSectionRow>
+        <Focusable flow-children="row" style={{ display: "flex", gap: 6, width: "100%" }}>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <ActionCard color={TWITCH} disabled={!urlInput.trim()}
+              onClick={() => { save({ url: urlInput }); setUrlInput(""); }}>
+              <IcSave /> {t("custom_save")}
+            </ActionCard>
+          </div>
+          {al.url_set && (
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <ActionCard color={DANGER} onClick={() => { setUrlInput(""); save({ url: "" }); }}>
+                {t("custom_clear")}
+              </ActionCard>
+            </div>
+          )}
+        </Focusable>
+      </PanelSectionRow>
+      {al.url_set && (
+        <PanelSectionRow>
+          <ToggleField label={t("alerts_show")} description={t("alerts_help")}
+            checked={!!al.on} onChange={(v: boolean) => save({ on: v })} />
+        </PanelSectionRow>
+      )}
+      {msg && <PanelSectionRow><div style={{ fontSize: 11, color: "#fff" }}>{msg}</div></PanelSectionRow>}
+    </>
+  );
+}
+
 function StreamCommonSection() {
   return (
     <PanelSection title={t("sec_stream_common")}>
       {/* Où vont les enregistrements : stockage interne, carte SD, disque externe (#1). */}
       <RecordLocation />
       <ResumeWindow />
+      <AlertsSetting />
       {/* Écran pause perso : image déposée à la main depuis le mode Bureau. */}
       <PanelSectionRow>
         <div style={{ fontSize: 11, opacity: 0.75, color: "#fff", lineHeight: 1.5 }}>
