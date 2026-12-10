@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.1 — 2026-12-10
+
+### Fixes
+
+- **Choppy lives when the microphone setting is off.** Since 0.8.2 the microphone was part of every live, muted when its setting was off, so it could be turned on mid-live. On a Steam Deck that extra audio input kept making the stream choppy, even after 0.8.11, and removing it made the stream smooth again. The microphone is now only part of a live when "Add microphone" is on when the live starts; it can still be muted and unmuted during the live. If it is off at the start, turn it on and start a new live to add it ([#16](https://github.com/Necrosiak/BoneCast/issues/16)).
+
+Validation: the stream-timing test now covers the microphone on and off; all Python (94) and JavaScript tests, type check and build pass. Not yet confirmed on a Steam Deck.
+
 ## 0.9.0 — 2026-12-10
 
 ### New
