@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.9.0 — 2026-12-10
+
+### New
+
+- **Stream alerts from your alert service.** In the stream settings, paste the browser-source link of your alert box (StreamElements, Streamlabs or any service that gives one) and turn on "Show alerts on the stream". During your lives, BoneCast opens that page in a hidden Steam browser view and lays it over the stream picture, with its animations, like a browser source in OBS. Your viewers see the alerts; nothing appears on your screen. The alert sounds play through your speakers and reach the stream with the game sound. Steam's own browser is used, so this works on SteamOS, where no other web engine is available to plugins ([#28](https://github.com/Necrosiak/BoneCast/issues/28)).
+- The link contains your service's private token: BoneCast keeps it on your device, never shows it back and never writes it to the logs (only the site name appears).
+- Low cost when nothing happens: the page only sends pictures while an alert moves, and between alerts BoneCast feeds ffmpeg a 2×2 transparent picture instead of a full-screen one. Measured on a BC-250: about 4% of one CPU core for ffmpeg between alerts; Steam's browser used about 0.1 s of CPU in 10 s.
+- If the page cannot be opened or stops, the live goes on without alerts.
+
+Validation: new tests cover the link check, the token never appearing in the settings or the ffmpeg command, the transparent-picture check, the steady picture feed and the ffmpeg command with and without alerts; all Python (94) and JavaScript tests, type check and build pass. On a BC-250, the exact ffmpeg command built by BoneCast was replayed with test sources and a real hidden Steam browser view showing an animated alert: the alert appeared and disappeared on the recorded stream at the right times, with no delay added to the stream. Not yet tested in a real live or with a real StreamElements or Streamlabs alert box.
+
 ## 0.8.13 — 2026-12-10
 
 ### New
