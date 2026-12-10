@@ -82,18 +82,29 @@ except Exception as _e:                       # best-effort : le plugin survit s
     updater = None
 
 
-def _load_alert_feed():
-    """#28 : module des alertes, dans twitch_overlay/ (jamais à la racine du
-    plugin : l'updater ne peut pas y créer de fichier)."""
+_overlay_mods = {}
+
+
+def _load_overlay_module(name):
+    """Modules rangés dans twitch_overlay/ (jamais à la racine du plugin :
+    l'updater ne peut pas y créer de fichier). Chargés une seule fois."""
+    if name in _overlay_mods:
+        return _overlay_mods[name]
     for base in (Path(DECKY_PLUGIN_DIR) / "twitch_overlay",
                  Path(DECKY_PLUGIN_DIR) / "defaults" / "twitch_overlay"):
-        f = base / "alert_feed.py"
+        f = base / f"{name}.py"
         if f.exists():
-            spec = _ilu.spec_from_file_location("bc_alert_feed", str(f))
+            spec = _ilu.spec_from_file_location(f"bc_{name}", str(f))
             mod = _ilu.module_from_spec(spec)
             spec.loader.exec_module(mod)
+            _overlay_mods[name] = mod
             return mod
-    raise FileNotFoundError("alert_feed.py")
+    raise FileNotFoundError(f"{name}.py")
+
+
+def _load_alert_feed():
+    """#28 : module des alertes."""
+    return _load_overlay_module("alert_feed")
 
 
 # Nombre de vérifications de release et délai entre deux. La vérif part quelques
@@ -245,6 +256,16 @@ class Plugin:
     _cam_preview_size = None                   # taille des images d'aperçu écrites par ffmpeg
     _record_only = False                       # session sans RTMP (enregistrement seul)
     _alert_feed = None                         # #28 : page d'alertes incrustée dans le live
+    # #30 : raccourci manette du clip (lecteur actif seulement en live Twitch)
+    _pad_watcher = None
+    _pad_rescan_task = None
+    _pad_buttons = ()
+    _pad_combo = False
+    _pad_hold = None
+    _pad_last_fire = 0.0
+    _last_clip = None
+    _CLIP_HOLD_S = 0.5                         # appui tenu : pas de clip par erreur
+    _CLIP_COOLDOWN_S = 10                      # un clip à la fois
     # ── Pont audio Discord (activable si Steamcord présent) ───────────────────
     _DISCORD_SINK = "bonecast_discord"         # sink dédié à la voix Discord
     _ba_modules = []                           # modules pactl chargés (null-sink+loopback)
@@ -322,6 +343,7 @@ class Plugin:
             "title": cfg.get("title", ""),
             "game_name": cfg.get("game_name", ""),
             "clip_duration": cls._clip_duration(cfg),
+            "clip_shortcut": cls._clip_shortcut_cfg(cfg),
             # #28 : jamais l'adresse elle-même (elle contient le jeton du service).
             "alerts": cls._alerts_public(cfg),
             # Chaîne de l'overlay : override manuel sinon = ta propre chaîne (login OAuth).
@@ -1182,6 +1204,127 @@ class Plugin:
         cfg["clip_duration"] = seconds
         cls._save_cfg(cfg)
         return {"ok": True, "clip_duration": seconds}
+
+    # ── Raccourci manette du clip (#30) ──────────────────────────────────────
+    @classmethod
+    def _clip_shortcut_cfg(cls, cfg=None):
+        sc = (cfg if cfg is not None else cls._load_cfg()).get("clip_shortcut") or {}
+        buttons = [b for b in (sc.get("buttons") or []) if isinstance(b, int)]
+        return {"enabled": bool(sc.get("enabled")) and bool(buttons), "buttons": buttons}
+
+    @classmethod
+    async def set_clip_shortcut(cls, settings=None):
+        """{"buttons": [...]} enregistre et active ; [] efface ; {"enabled": b}."""
+        if not isinstance(settings, dict):
+            return {"ok": False, "error": "invalid"}
+        cfg = cls._load_cfg()
+        sc = cls._clip_shortcut_cfg(cfg)
+        if settings.get("buttons") is not None:
+            raw = settings["buttons"]
+            if not isinstance(raw, list) or len(raw) > 4 \
+                    or not all(isinstance(b, int) for b in raw):
+                return {"ok": False, "error": "invalid"}
+            buttons = sorted(set(raw))
+            supported = _load_overlay_module("pad_watch").HID_SUPPORTED_BUTTONS
+            if any(b not in supported for b in buttons):
+                return {"ok": False, "error": "unsupported"}
+            sc = {"enabled": bool(buttons), "buttons": buttons}
+        if settings.get("enabled") is not None:
+            sc["enabled"] = bool(settings["enabled"]) and bool(sc["buttons"])
+        cfg["clip_shortcut"] = sc
+        cls._save_cfg(cfg)
+        cls._pad_refresh()
+        return {"ok": True, "clip_shortcut": sc}
+
+    @classmethod
+    def _pad_wanted(cls):
+        p = cls._stream_proc
+        return (p is not None and p.returncode is None and not cls._record_only
+                and cls._stream_platform == "twitch")
+
+    @classmethod
+    def _pad_refresh(cls):
+        """Lecteur de manette ouvert seulement pendant un live Twitch avec un
+        raccourci réglé : rien n'est lu le reste du temps."""
+        sc = cls._clip_shortcut_cfg()
+        want = cls._pad_wanted() and sc["enabled"]
+        cls._pad_buttons = tuple(sc["buttons"]) if want else ()
+        cls._pad_cancel_hold()
+        cls._pad_combo = False
+        if not want:
+            if cls._pad_watcher is not None:
+                cls._pad_watcher.close()
+                cls._pad_watcher = None
+                logger.info("[clip] raccourci manette : lecture arrêtée")
+            if cls._pad_rescan_task is not None:
+                cls._pad_rescan_task.cancel()
+                cls._pad_rescan_task = None
+            return
+        try:
+            if cls._pad_watcher is None:
+                from asyncio import get_running_loop
+                pw = _load_overlay_module("pad_watch")
+                cls._pad_watcher = pw.HidControllerWatcher(
+                    get_running_loop(), cls._on_pad_change, log=logger.info)
+                logger.info("[clip] raccourci manette : lecture démarrée")
+            cls._pad_watcher.rescan()
+            if cls._pad_rescan_task is None:
+                cls._pad_rescan_task = create_task(cls._pad_rescan_loop())
+        except Exception as e:
+            logger.warning(f"[clip] raccourci manette indisponible : {e!r}")
+
+    @classmethod
+    async def _pad_rescan_loop(cls):
+        """Manette branchée ou rallumée pendant le live : on la rouvre."""
+        from asyncio import sleep
+        try:
+            while cls._pad_watcher is not None:
+                await sleep(10)
+                if cls._pad_watcher is not None:
+                    cls._pad_watcher.rescan()
+        finally:
+            from asyncio import current_task
+            if cls._pad_rescan_task is current_task():
+                cls._pad_rescan_task = None
+
+    @classmethod
+    def _pad_cancel_hold(cls):
+        if cls._pad_hold is not None:
+            cls._pad_hold.cancel()
+            cls._pad_hold = None
+
+    @classmethod
+    def _on_pad_change(cls, held):
+        """Appelé par le lecteur à chaque changement des boutons tenus."""
+        b = cls._pad_buttons
+        active = bool(b) and all(x in held for x in b)
+        if active and not cls._pad_combo:
+            from asyncio import get_running_loop
+            cls._pad_hold = get_running_loop().call_later(cls._CLIP_HOLD_S, cls._pad_fire)
+        elif not active and cls._pad_combo:
+            cls._pad_cancel_hold()
+        cls._pad_combo = active
+
+    @classmethod
+    def _pad_fire(cls):
+        cls._pad_hold = None
+        now = time()
+        if now - cls._pad_last_fire < cls._CLIP_COOLDOWN_S:
+            logger.info("[clip] raccourci ignoré : clip déjà demandé il y a moins de 10 s")
+            return
+        cls._pad_last_fire = now
+        create_task(cls._clip_by_shortcut())
+
+    @classmethod
+    async def _clip_by_shortcut(cls):
+        try:
+            r = await cls.create_clip()
+        except Exception as e:
+            r = {"ok": False, "error": repr(e)}
+        prev = (cls._last_clip or {}).get("id", 0)
+        cls._last_clip = {"id": prev + 1, "ok": bool(r.get("ok")),
+                          "error": r.get("error", ""), "by": "shortcut"}
+        logger.info(f"[clip] raccourci manette : {'clip créé' if r.get('ok') else r.get('error')}")
 
     @classmethod
     async def create_clip(cls):
@@ -2778,6 +2921,7 @@ class Plugin:
             if cls._cam_preview_size and wc["preview"]:
                 await cls._start_cam_preview(wc)
             logger.info(f"[stream] démarré : {want}")
+            cls._pad_refresh()                   # #30 : raccourci du clip
             if not record_only:
                 create_task(cls._overlay_follow_live(want))
             return {"ok": True}
@@ -3364,6 +3508,7 @@ class Plugin:
         await cls.brb_stop()
         await cls._stop_camera_feeder()
         await cls._stop_alerts()                 # #28 : ferme la page d'alertes
+        cls._pad_refresh()                       # #30 : plus de lecture manette
         await cls._audio_bridge_stop()           # remet Vesktop sur la vraie sortie
         cls._reset_mic_state()
         rec = cls._record_path
@@ -3385,7 +3530,8 @@ class Plugin:
                 "record_only": live and cls._record_only,
                 "resuming": None if live or not cls._resume else cls._resume["platform"],
                 "resume_left": 0 if live or not cls._resume
-                else max(0, int(cls._resume["until"] - time()))}
+                else max(0, int(cls._resume["until"] - time())),
+                "last_clip": cls._last_clip}
 
     # ── Auto-update (release-based, comme le reste de la suite) ───────────────
     # NB : il y avait ICI un `@classmethod` orphelin, resté d'un en-tête « Cycle
@@ -3525,6 +3671,12 @@ class Plugin:
 
     @classmethod
     async def _unload(cls):
+        try:                                     # #30 : fermer les nœuds manette
+            if cls._pad_watcher is not None:
+                cls._pad_watcher.close()
+                cls._pad_watcher = None
+        except Exception:
+            pass
         # Capture d'abord, et PROPREMENT : SIGTERM laisse le feeder se
         # détacher de gamescope. Le tuer en pleine image (ancien ordre : ffmpeg
         # puis feeder en SIGKILL) fait planter gamescope et relance la session

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 // #25 : menu déroulant de Decky qui rend le focus manette à son bouton après
 // un choix (voir components/FocusSafeDropdown.tsx). Le composant maison de la
 // 0.8.7 (components/SettingDropdown.tsx) n'est plus utilisé.
@@ -30,6 +30,7 @@ import { deferredView } from "./deferredView";
 import { ExpandedFrame, ExpandedSection } from "./ExpandedFrame";
 import { menuEntryEnabled, patchMenu, setMenuEntryEnabled } from "./menuEntry";
 import { clearClickableNotifications, notifyClickable } from "./clickableNotify";
+import { buttonsLabel, captureChord, SUPPORTED as PAD_SUPPORTED } from "./clipShortcut";
 
 const B = DialogButton as any;
 const EyeIcon = () => <svg viewBox="0 0 24 24" width="13" height="13" fill="none"
@@ -113,6 +114,9 @@ function LiveSection() {
   const [title, setTitle] = useState("");
   const [gameName, setGameName] = useState("");
   const [clipLen, setClipLen] = useState(30);          // #30 : durée des clips
+  const [shortcut, setShortcut] = useState<number[]>([]);   // #30 : raccourci manette
+  const [capturing, setCapturing] = useState(false);
+  const [shortcutMsg, setShortcutMsg] = useState("");
   // device flow
   const [authing, setAuthing] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
@@ -125,6 +129,7 @@ function LiveSection() {
       if (typeof c?.title === "string") setTitle(c.title);
       if (typeof c?.game_name === "string") setGameName(c.game_name);
       if (typeof c?.clip_duration === "number") setClipLen(c.clip_duration);
+      setShortcut(c?.clip_shortcut?.enabled ? (c.clip_shortcut.buttons || []) : []);
     }).catch(() => {});
 
   useEffect(() => { refresh(); }, []);
@@ -208,6 +213,50 @@ function LiveSection() {
             call<[number], any>("set_clip_duration", e.data).catch(() => {});
           }} />
       </PanelSectionRow>
+      {/* #30 : raccourci manette du clip, lu pendant le jeu par le backend. */}
+      <PanelSectionRow>
+        <div style={{ fontSize: 12, color: "#fff" }}>
+          {t("clip_shortcut")} : <b>{capturing ? t("clip_shortcut_press")
+            : shortcut.length ? buttonsLabel(shortcut) : t("clip_shortcut_none")}</b>
+        </div>
+        <div style={{ fontSize: 10, opacity: 0.6, color: "#fff", marginTop: 2 }}>
+          {t("clip_shortcut_desc")}
+        </div>
+      </PanelSectionRow>
+      <PanelSectionRow>
+        <Focusable flow-children="row" style={{ display: "flex", gap: 6, width: "100%" }}>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <ActionCard color={TWITCH} disabled={capturing} onClick={async () => {
+              setShortcutMsg(""); setCapturing(true);
+              const ids = await captureChord().promise;
+              setCapturing(false);
+              if (!ids) { setShortcutMsg(t("clip_shortcut_timeout")); return; }
+              if (ids.length > 4 || ids.some((b) => !PAD_SUPPORTED.has(b))) {
+                setShortcutMsg(t("clip_shortcut_unsupported", { b: buttonsLabel(ids) }));
+                return;
+              }
+              const r: any = await call<[any], any>("set_clip_shortcut", { buttons: ids }).catch(() => null);
+              if (r?.ok) setShortcut(r.clip_shortcut?.buttons || ids);
+              else setShortcutMsg(r?.error === "unsupported"
+                ? t("clip_shortcut_unsupported", { b: buttonsLabel(ids) }) : t("err_generic"));
+            }}>
+              {capturing ? "…" : t("clip_shortcut_set")}
+            </ActionCard>
+          </div>
+          {shortcut.length > 0 && !capturing && (
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <ActionCard color={DANGER} onClick={async () => {
+                setShortcutMsg("");
+                const r: any = await call<[any], any>("set_clip_shortcut", { buttons: [] }).catch(() => null);
+                if (r?.ok) setShortcut([]);
+              }}>
+                {t("custom_clear")}
+              </ActionCard>
+            </div>
+          )}
+        </Focusable>
+      </PanelSectionRow>
+      {shortcutMsg && <PanelSectionRow><div style={{ fontSize: 11, color: "#fff" }}>{shortcutMsg}</div></PanelSectionRow>}
       <StreamControls platform="twitch" color={TWITCH} ready={keySet} clip
         beforeStart={async () => {
           // Catégorie Twitch auto = jeu en cours (Steam OU raccourci non-Steam).
@@ -245,6 +294,7 @@ function StreamControls({ platform, color, ready, beforeStart, clip }: {
   const [brbBusy, setBrbBusy] = useState(false);
   const [clipBusy, setClipBusy] = useState(false);
   const [resumeLeft, setResumeLeft] = useState(0);   // > 0 : reconnexion auto en cours
+  const lastClipSeen = useRef(-1);                    // -1 = pas encore lu
 
   // Un enregistrement local appartient à l'onglet qui l'a lancé ; on le montre
   // des deux côtés pour pouvoir l'arrêter, comme un live.
@@ -262,6 +312,17 @@ function StreamControls({ platform, color, ready, beforeStart, clip }: {
       return p;
     });
     setMicActive(!!r?.mic); setMicMuted(!!r?.mic_muted); setBrb(!!r?.brb);
+    // #30 : clip demandé avec le raccourci manette pendant que le menu était fermé.
+    const lc = r?.last_clip;
+    if (clip && lc?.id && lc.id !== lastClipSeen.current) {
+      if (lastClipSeen.current !== -1) {
+        setMsg(lc.ok ? t("clip_created_shortcut")
+          : lc.error === "missing_scope" ? t("reconnect_scopes")
+          : lc.error === "not_live" ? t("clip_not_live")
+          : "⚠️ " + (lc.error || t("err_clip_failed")));
+      }
+      lastClipSeen.current = lc.id;
+    } else if (lastClipSeen.current === -1) lastClipSeen.current = lc?.id || 0;
   };
 
   useEffect(() => {

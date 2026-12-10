@@ -1,0 +1,131 @@
+"""Raccourci manette du clip (BoneCast #30)."""
+import asyncio
+import importlib.util
+import logging
+import sys
+import types
+import unittest
+from pathlib import Path
+from unittest.mock import AsyncMock, MagicMock, patch
+
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "defaults"))
+sys.modules.setdefault("decky", types.SimpleNamespace(
+    logger=logging.getLogger("bonecast-test"), DECKY_PLUGIN_DIR=str(ROOT)))
+spec = importlib.util.spec_from_file_location("bonecast_main_shortcut", ROOT / "main.py")
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+Plugin = module.Plugin
+pad_watch = module._load_overlay_module("pad_watch")
+
+
+class FakeWatcher:
+    instances = []
+
+    def __init__(self, loop, on_change, log=None):
+        self.on_change = on_change
+        self.closed = False
+        self.rescans = 0
+        FakeWatcher.instances.append(self)
+
+    def rescan(self):
+        self.rescans += 1
+
+    def close(self):
+        self.closed = True
+
+
+class ClipShortcutTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        FakeWatcher.instances = []
+        self.cfg = {"oauth": {"user_id": "42"}}
+        self.clip = AsyncMock(return_value={"ok": True})
+        live = MagicMock(returncode=None)
+        self.patches = [
+            patch.object(Plugin, "_load_cfg", side_effect=lambda: self.cfg),
+            patch.object(Plugin, "_save_cfg", side_effect=lambda c: None),
+            patch.object(Plugin, "create_clip", self.clip),
+            patch.object(pad_watch, "HidControllerWatcher", FakeWatcher),
+            patch.object(Plugin, "_stream_proc", live),
+            patch.object(Plugin, "_stream_platform", "twitch"),
+            patch.object(Plugin, "_record_only", False),
+            patch.object(Plugin, "_CLIP_HOLD_S", 0.05),
+            patch.object(Plugin, "_pad_last_fire", 0.0),
+            patch.object(Plugin, "_last_clip", None),
+        ]
+        for p in self.patches:
+            p.start()
+
+    async def asyncTearDown(self):
+        Plugin._stream_proc = None
+        Plugin._pad_refresh()
+        for p in self.patches:
+            p.stop()
+
+    async def _set(self, buttons):
+        return await Plugin.set_clip_shortcut({"buttons": buttons})
+
+    async def test_hold_creates_one_clip(self):
+        self.assertTrue((await self._set([45, 33]))["ok"])
+        w = FakeWatcher.instances[-1]
+        w.on_change(frozenset({33, 45}))
+        await asyncio.sleep(0.1)
+        await asyncio.sleep(0)
+        self.clip.assert_awaited_once()
+        self.assertEqual(Plugin._last_clip["ok"], True)
+        self.assertEqual((await Plugin.get_stream_status())["last_clip"]["id"], 1)
+
+    async def test_short_press_and_partial_chord_do_nothing(self):
+        await self._set([45, 33])
+        w = FakeWatcher.instances[-1]
+        w.on_change(frozenset({45}))              # un seul des deux boutons
+        await asyncio.sleep(0.1)
+        w.on_change(frozenset({33, 45}))
+        w.on_change(frozenset())                  # relâché avant 0,05 s
+        await asyncio.sleep(0.1)
+        self.clip.assert_not_awaited()
+
+    async def test_second_clip_waits_for_cooldown(self):
+        await self._set([32])
+        w = FakeWatcher.instances[-1]
+        for _ in range(2):
+            w.on_change(frozenset({32}))
+            await asyncio.sleep(0.1)
+            w.on_change(frozenset())
+        await asyncio.sleep(0)
+        self.assertEqual(self.clip.await_count, 1)
+
+    async def test_controller_is_only_read_during_a_twitch_live(self):
+        Plugin._stream_platform = "youtube"
+        await self._set([32])
+        self.assertEqual(FakeWatcher.instances, [])
+        Plugin._stream_platform = "twitch"
+        Plugin._record_only = True
+        Plugin._pad_refresh()
+        self.assertEqual(FakeWatcher.instances, [])
+        Plugin._record_only = False
+        Plugin._pad_refresh()
+        w = FakeWatcher.instances[-1]
+        Plugin._stream_proc = None                # fin du live
+        Plugin._pad_refresh()
+        self.assertTrue(w.closed)
+
+    async def test_clearing_and_invalid_settings(self):
+        await self._set([32])
+        self.assertTrue((await self._set([]))["ok"])
+        self.assertFalse((await Plugin.get_config())["clip_shortcut"]["enabled"])
+        self.assertTrue(FakeWatcher.instances[-1].closed)
+        for bad in (None, "x", {"buttons": "32"}, {"buttons": [1, 2, 3, 20, 21]}):
+            r = await Plugin.set_clip_shortcut(bad)
+            self.assertFalse(r["ok"])
+        self.assertEqual((await self._set([28]))["error"], "unsupported")   # LT
+
+    def test_supported_buttons_match_frontend(self):
+        ts = (ROOT / "src" / "clipShortcut.ts").read_text()
+        ids = ts.split("SUPPORTED = new Set([", 1)[1].split("]", 1)[0]
+        self.assertEqual({int(x) for x in ids.split(",")}, set(pad_watch.HID_SUPPORTED_BUTTONS))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -32,6 +32,11 @@ during your lives, exactly like a browser source in OBS. The page is loaded
 from your alert service; the link is stored only on your device and is never
 written to the logs.
 
+If you set a controller shortcut for clips, BoneCast reads your controllers'
+buttons only during a live on Twitch, to notice the shortcut. Nothing is
+taken from Steam or the game, no button is stored or written to the logs, and
+nothing about your controllers leaves your device.
+
 ## Where your data stays
 
 - Access tokens and settings are stored **only on your device**, in your
