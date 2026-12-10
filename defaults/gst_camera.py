@@ -137,6 +137,11 @@ STALL_NODE_S = 2.0      # silence + le node gamescope a changé → on relance d
 STALL_SAME_S = float(os.environ.get("BONECAST_STALL_S", "5"))  # même node → relance (puis délai doublé)
 STALL_MAX_S = 120.0     # plafond du délai : écran immobile = gamescope n'envoie rien
 HEALTHY_FRAMES = 60     # images reçues d'affilée pour juger la capture saine
+# Changement de format de la source sans événement de caps (jeu changé) : on
+# reconstruit la capture tout de suite. Après MAX_BAD_RESTARTS relances de suite
+# sans amélioration, on laisse la règle de repli (« trust ») prendre le relais.
+MAX_BAD_RESTARTS = 2
+BAD_RESTARTS = {"n": 0}
 CAP = {"live": False, "gen": 0, "loop": None, "node": None, "backend": None,
        "start": 0.0, "last": 0.0, "count": 0}
 _cap_lock = threading.Lock()
@@ -794,8 +799,16 @@ def source_frame_problem(expected, size, meta, corrupted=False):
     width, height, min_size = expected
     if meta is not None and (meta[0], meta[1]) != (width, height):
         return f"image {meta[0]}x{meta[1]} pour une source annoncée en {width}x{height}"
-    if meta is None and min_size and size < min_size:
+    # La taille est contrôlée MÊME quand la métadonnée est présente : au changement
+    # de jeu, gamescope bascule BGRx (4 o/px) <-> NV12 (1,5 o/px) sans nouvel
+    # événement de caps et avec la même métadonnée 1280x800. Une image plus petite
+    # que le format annoncé, ou nettement plus grande (marge 20 % pour le
+    # remplissage de lignes), n'est pas de ce format : relue ainsi, elle donne la
+    # mosaïque N&B étirée.
+    if min_size and size < min_size:
         return f"image de {size} octets, {min_size} attendus pour {width}x{height}"
+    if min_size and size > min_size * 1.2:
+        return f"image de {size} octets, {min_size} attendus pour {width}x{height} (format changé ?)"
     return None
 
 
@@ -864,6 +877,15 @@ def watch_source_rate(pipe, log_every=10.0):
             if st["sig"] is not None:
                 log.info(f"source : image de {size} octets, métadonnée {meta or 'aucune'} "
                          f"(avant : {st['sig'][0]} octets, {st['sig'][1] or 'aucune'})")
+                # Taille changée sans événement de caps : la source a changé de
+                # format sans le dire. On reconstruit tout de suite (renégociation).
+                if (source_frame_problem(st["expected"], size, meta, False)
+                        and BAD_RESTARTS["n"] < MAX_BAD_RESTARTS):
+                    BAD_RESTARTS["n"] += 1
+                    with _cap_lock:
+                        gen = CAP["gen"]
+                    request_restart(gen, f"format de la source changé sans caps "
+                                         f"({size} octets), relance {BAD_RESTARTS['n']}/{MAX_BAD_RESTARTS}")
             st["sig"] = sig
         why = source_frame_problem(st["expected"], size, meta, corrupted)
         now = time.monotonic()
@@ -878,6 +900,11 @@ def watch_source_rate(pipe, log_every=10.0):
                             f"— vérification désactivée pour cette capture")
         elif not why:
             st["bad_since"] = None
+            st["good_run"] = st.get("good_run", 0) + 1
+            if st["good_run"] >= HEALTHY_FRAMES:
+                BAD_RESTARTS["n"] = 0
+        if why:
+            st["good_run"] = 0
         if not st["trust"]:
             why = None
         if why:

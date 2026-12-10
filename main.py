@@ -2918,6 +2918,9 @@ class Plugin:
                 create_task(cls._discover_mic_so(mic_src, cls._stream_proc.pid))
             cls._stream_platform = want
             cls._stream_started = time()
+            cls._stream_enc = enc
+            cls._stream_target = {"bitrate": vb, "audio_bitrate": ab, "fps": fps}
+            cls._stream_audio_mon = mon
             if cls._cam_preview_size and wc["preview"]:
                 await cls._start_cam_preview(wc)
             logger.info(f"[stream] démarré : {want}")
@@ -3176,16 +3179,23 @@ class Plugin:
             cls._queue_stream_alert(plat)
 
     @classmethod
-    async def _watch_progress(cls, stream, every=10.0):
-        """Lit -progress de ffmpeg et en résume l'état toutes les `every` s :
-        images encodées par seconde, vitesse (1.00x = temps réel), images
-        doublées faute d'image neuve, images perdues. BoneCast #5/#10 : dit si
-        un live saccadé vient de ffmpeg (vitesse < 1x) ou de ce qu'il reçoit
-        (beaucoup de doublons)."""
+    async def _watch_progress(cls, stream, every=10.0, health_every=2.0):
+        """Lit -progress de ffmpeg. Toutes les `every` s, résume l'état dans le
+        journal : images encodées par seconde, vitesse (1.00x = temps réel),
+        images doublées faute d'image neuve, images perdues. BoneCast #5/#10 :
+        dit si un live saccadé vient de ffmpeg (vitesse < 1x) ou de ce qu'il
+        reçoit (beaucoup de doublons).
+
+        BoneCast #16 (idée et code de dreemur-e) : toutes les `health_every` s, met aussi à jour
+        `_stream_health` (débit réel, images/s, vitesse, images perdues et
+        doublées, charge CPU de ffmpeg) pour le panneau de santé du menu rapide."""
         if stream is None:
             return
-        cur, last = {}, None
+        proc = cls._stream_proc
+        pid = proc.pid if proc is not None else None
+        cur, last, last_h = {}, None, None
         cls._stream_health = None
+        hz = float(os.sysconf("SC_CLK_TCK")) if hasattr(os, "sysconf") else 100.0
         while True:
             line = await stream.readline()
             if not line:
@@ -3202,7 +3212,29 @@ class Plugin:
                 except ValueError:
                     return None
             snap = {"t": now, "frame": num("frame"), "dup": num("dup_frames"),
-                    "drop": num("drop_frames"), "speed": num("speed")}
+                    "drop": num("drop_frames"), "speed": num("speed"),
+                    "size": num("total_size"), "cpu": cls._proc_cpu_ticks(pid)}
+            # Panneau de santé : instantané court (≈ 2 s).
+            if last_h is None:
+                last_h = snap
+            elif now - last_h["t"] >= health_every or v == "end":
+                hdt = max(0.001, now - last_h["t"])
+
+                def hrate(key):
+                    a, b = snap[key], last_h[key]
+                    return None if a is None or b is None else (a - b) / hdt
+                kb = hrate("size")
+                cpu_t = hrate("cpu")
+                cls._stream_health = {
+                    "fps": hrate("frame"),
+                    "kbps": None if kb is None else kb * 8 / 1000.0,
+                    "dup": hrate("dup"), "drop": hrate("drop"),
+                    "dups": snap["dup"], "drops": snap["drop"],
+                    "speed": snap["speed"],
+                    "cpu": None if cpu_t is None else cpu_t / hz * 100.0,   # % d'UN cœur
+                    "at": now}
+                last_h = snap
+            # Journal : résumé toutes les `every` s (comme avant).
             if last is None:
                 last = snap
             elif now - last["t"] >= every or v == "end":
@@ -3212,8 +3244,6 @@ class Plugin:
                     a, b = snap[key], last[key]
                     return None if a is None or b is None else (a - b) / dt
                 fps, dup, drop = rate("frame"), rate("dup"), rate("drop")
-                cls._stream_health = {"fps": fps, "dup": dup, "drop": drop,
-                                      "speed": snap["speed"], "at": now}
                 fmt = lambda x: "?" if x is None else f"{x:.1f}"
                 logger.info(f"[stream] ffmpeg : {fmt(fps)} images/s encodées, "
                             f"vitesse {fmt(snap['speed'])}x, doublées {fmt(dup)}/s, "
@@ -3221,7 +3251,124 @@ class Plugin:
                 last = snap
             cur = {}
 
+    @staticmethod
+    def _proc_cpu_ticks(pid):
+        """Temps CPU (utilisateur + système, en ticks) du processus, ou None."""
+        if not pid:
+            return None
+        try:
+            with open(f"/proc/{pid}/stat") as f:
+                rest = f.read().rsplit(")", 1)[1].split()
+            return float(rest[11]) + float(rest[12])      # champs 14 et 15 : utime, stime
+        except Exception:
+            return None
+
+    @staticmethod
+    def _gpu_busy():
+        """Charge du GPU AMD en % (sysfs amdgpu), ou None si non exposée."""
+        import glob
+        for path in sorted(glob.glob("/sys/class/drm/card*/device/gpu_busy_percent")):
+            try:
+                with open(path) as f:
+                    return float(f.read().strip())
+            except Exception:
+                continue
+        return None
+
+    @classmethod
+    async def _audio_level_db(cls, source):
+        """Crête (dBFS) du son de `source` sur ~0,25 s, ou None (parec absent,
+        source illisible). Mesure indicative, pas un vumètre précis."""
+        from asyncio import create_subprocess_exec, wait_for, IncompleteReadError
+        from subprocess import PIPE, DEVNULL
+        from array import array
+        from math import log10
+        try:
+            p = await create_subprocess_exec(
+                "parec", "-d", source, "--raw", "--format=s16le", "--rate=8000",
+                "--channels=1", "--latency-msec=50",
+                stdout=PIPE, stderr=DEVNULL, env=bcenv.user_env())
+        except Exception:
+            return None
+        data = b""
+        try:
+            data = await wait_for(p.stdout.readexactly(4000), 1.5)
+        except IncompleteReadError as e:
+            data = e.partial
+        except Exception:
+            data = b""
+        finally:
+            try:
+                p.kill()
+            except ProcessLookupError:
+                pass
+            try:
+                await p.wait()
+            except Exception:
+                pass
+        if len(data) < 2:
+            return None
+        samples = array("h")
+        samples.frombytes(data[: len(data) // 2 * 2])
+        peak = max((abs(x) for x in samples), default=0) / 32768.0
+        return -90.0 if peak <= 0 else max(-90.0, 20.0 * log10(peak))
+
+    @classmethod
+    async def _audio_health(cls, pid):
+        """Le son du jeu (et le micro) arrivent-ils bien dans ffmpeg ?
+        game / mic.attached : True = source-output ffmpeg présent et non coupé ;
+        None = pas (encore) trouvé. level_db : crête récente du son du jeu."""
+        from json import loads
+        try:
+            sos = loads(await cls._pactl("list", "source-outputs", want_json=True) or "[]")
+        except Exception:
+            sos = []
+        mine = {so.get("index"): so for so in sos
+                if str((so.get("properties") or {}).get("application.process.id")) == str(pid)}
+
+        def attached(idx):
+            if idx is None:
+                return None
+            so = mine.get(idx)
+            return so is not None and not so.get("corked", False)
+        res = {"game": attached(cls._mix_so.get("game")), "level_db": None, "mic": None}
+        if cls._mic_active:
+            res["mic"] = {"muted": bool(cls._mic_muted), "attached": attached(cls._mic_so_idx)}
+        if res["game"] and cls._stream_audio_mon:
+            res["level_db"] = await cls._audio_level_db(cls._stream_audio_mon)
+        return res
+
+    @classmethod
+    async def get_stream_health(cls):
+        """BoneCast #16 (dreemur-e) : état du live pour le panneau de santé du menu rapide
+        (débit réel, images/s, images perdues, charge de l'encodeur, son)."""
+        p = cls._stream_proc
+        if p is None or p.returncode is not None:
+            return {"live": False}
+        h = cls._stream_health or {}
+        tgt = cls._stream_target or {}
+        enc = cls._stream_enc
+        now = time()
+        return {
+            "live": True, "platform": cls._stream_platform,
+            "record_only": bool(cls._record_only), "brb": bool(cls._brb_on),
+            "uptime": int(now - cls._stream_started),
+            "has_data": bool(h),
+            "stale": bool(h) and now - h.get("at", now) > 6,   # ffmpeg n'écrit plus rien
+            "fps": h.get("fps"), "fps_target": tgt.get("fps"),
+            "kbps": h.get("kbps"), "kbps_target": tgt.get("bitrate"),
+            "speed": h.get("speed"),
+            "drops": h.get("drops"), "drop_rate": h.get("drop"),
+            "dups": h.get("dups"), "dup_rate": h.get("dup"),
+            "enc": enc, "cpu": h.get("cpu"), "cpu_cores": os.cpu_count() or 1,
+            "gpu": cls._gpu_busy() if enc in ("vaapi", "nvenc") else None,
+            "audio": await cls._audio_health(p.pid),
+        }
+
     _stream_health = None
+    _stream_enc = None             # BoneCast #16 : encodeur réellement utilisé (vaapi / nvenc / software)
+    _stream_target = {}            # réglages visés (débit, images/s) pour le panneau de santé
+    _stream_audio_mon = None       # source Pulse (moniteur) dont ffmpeg tire le son du jeu
     _overlay_auto = False
 
     @classmethod

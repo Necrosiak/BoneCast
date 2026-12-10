@@ -280,6 +280,118 @@ function LiveSection() {
 // Twitch et YouTube ont chacun le leur (réglages compris). Le backend n'accepte
 // qu'un live à la fois : si l'autre plateforme est à l'antenne, on l'affiche et
 // le bouton reste bloqué au lieu d'échouer.
+// Panneau de santé du live (#16, idée et code de dreemur-e) : débit réel,
+// images/s, images perdues, charge de l'encodeur et son capté. Les chiffres
+// viennent de ffmpeg (-progress) et de PulseAudio, relevés par le backend ; ici
+// on les affiche, toutes les 2 s tant que le menu est ouvert, avec un voyant.
+const HEALTH_COLORS = { ok: "#4caf50", warn: "#ffb300", bad: "#f44336" } as const;
+type HealthLevel = keyof typeof HEALTH_COLORS;
+const ENC_NAMES: Record<string, string> = { vaapi: "VAAPI", nvenc: "NVENC", software: "x264" };
+const hNum = (v: any, d = 0) => (typeof v === "number" && isFinite(v) ? v.toFixed(d) : "–");
+
+function fmtUptime(sec: number): string {
+  const s = Math.max(0, Math.floor(sec || 0));
+  const hh = Math.floor(s / 3600), mm = Math.floor((s % 3600) / 60), ss = s % 60;
+  const two = (n: number) => String(n).padStart(2, "0");
+  return hh ? `${hh}:${two(mm)}:${two(ss)}` : `${mm}:${two(ss)}`;
+}
+
+// « Problème » = le live en souffre déjà ; « À vérifier » = à surveiller.
+function healthLevel(h: any): HealthLevel {
+  if (!h?.has_data) return "warn";
+  if (h.stale) return "bad";
+  const a = h.audio || {};
+  let bad = false, warn = false;
+  if (typeof h.speed === "number") {
+    if (h.speed < 0.9) bad = true;
+    else if (h.speed < 0.97) warn = true;
+  }
+  if (typeof h.drop_rate === "number") {
+    if (h.drop_rate > 1) bad = true;
+    else if (h.drop_rate > 0.1) warn = true;
+  }
+  if (a.game === false || (a.mic && a.mic.attached === false && !a.mic.muted)) warn = true;
+  const cpuTotal = typeof h.cpu === "number" ? h.cpu / (h.cpu_cores || 1) : null;
+  if ((cpuTotal != null && cpuTotal > 90) || (typeof h.gpu === "number" && h.gpu > 97)) warn = true;
+  return bad ? "bad" : warn ? "warn" : "ok";
+}
+
+function HealthPanel() {
+  const [h, setH] = useState<any>(null);
+  const levels = useRef<number[]>([]);       // dernières crêtes du son du jeu (≈ 8 s)
+  useEffect(() => {
+    let alive = true;
+    const poll = () => call<[], any>("get_stream_health").then((r) => {
+      if (!alive) return;
+      const db = r?.audio?.level_db;
+      if (typeof db === "number") levels.current = [...levels.current, db].slice(-4);
+      else if (r?.audio?.game !== true) levels.current = [];
+      setH(r);
+    }).catch(() => {});
+    poll();
+    const id = setInterval(poll, 2000);
+    return () => { alive = false; clearInterval(id); };
+  }, []);
+  if (!h?.live) return null;
+  const lvl = levels.current.length ? Math.max(...levels.current) : null;
+  const level = healthLevel(h);
+  const color = HEALTH_COLORS[level];
+  const row = (label: string, value: string, valueColor?: string) => (
+    <div key={label} style={{ display: "flex", justifyContent: "space-between", gap: 8, fontSize: 11, color: "#fff", marginTop: 3 }}>
+      <span style={{ opacity: 0.7 }}>{label}</span>
+      <span style={{ fontWeight: 700, textAlign: "right", color: valueColor || "#fff" }}>{value}</span>
+    </div>
+  );
+  const a = h.audio || {};
+  let sound = "…", soundColor: string | undefined;
+  if (a.game === true) {
+    if (lvl != null && lvl < -60) sound = t("health_sound_silent");
+    else {
+      sound = t("health_sound_ok") + (lvl != null ? ` (${Math.round(lvl)} dB)` : "");
+      soundColor = HEALTH_COLORS.ok;
+    }
+  } else if (a.game === false) {
+    sound = t("health_sound_none");
+    soundColor = HEALTH_COLORS.bad;
+  }
+  const mic = a.mic
+    ? (a.mic.muted ? t("health_mic_muted") : a.mic.attached === false ? t("health_sound_none") : t("health_mic_on"))
+    : t("health_mic_off");
+  const cpuTotal = typeof h.cpu === "number" ? h.cpu / (h.cpu_cores || 1) : null;
+  const encParts = [ENC_NAMES[h.enc] || h.enc || "?"];
+  if (typeof h.gpu === "number") encParts.push(`GPU ${hNum(h.gpu)} %`);
+  if (cpuTotal != null) encParts.push(`CPU ${hNum(cpuTotal)} %`);
+  const bitrate = typeof h.kbps === "number"
+    ? `${Math.round(h.kbps).toLocaleString()}${h.kbps_target ? " / " + Number(h.kbps_target).toLocaleString() : ""} kb/s`
+    : "–";
+  const fps = typeof h.fps === "number"
+    ? `${hNum(h.fps, 1)}${h.fps_target ? " / " + h.fps_target : ""}` + (typeof h.speed === "number" ? ` · ${hNum(h.speed, 2)}x` : "")
+    : "–";
+  const dropped = `${hNum(h.drops)} (${hNum(h.drop_rate, 1)}/s) · ${hNum(h.dups)} ${t("health_dup")}`;
+  return (
+    <PanelSectionRow>
+      <div style={{ width: "100%", padding: "6px 8px", borderRadius: 6, background: "rgba(255,255,255,0.05)", borderLeft: `3px solid ${color}` }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 12, fontWeight: 800, color: "#fff" }}>
+          <span>{t("health_title")}</span>
+          <span style={{ color }}>{"● " + t("health_" + level)}</span>
+        </div>
+        {!h.has_data
+          ? <div style={{ fontSize: 11, opacity: 0.7, color: "#fff", marginTop: 4 }}>{t("health_waiting")}</div>
+          : <>
+            {h.stale && <div style={{ fontSize: 11, color: HEALTH_COLORS.bad, marginTop: 4 }}>{t("health_stalled")}</div>}
+            {row(t("health_uptime"), fmtUptime(h.uptime))}
+            {row(t("health_bitrate"), bitrate)}
+            {row(t("health_fps"), fps)}
+            {row(t("health_dropped"), dropped, h.drop_rate > 0.1 ? HEALTH_COLORS.warn : undefined)}
+            {row(t("health_encoder"), encParts.join(" · "))}
+            {row(t("health_sound"), sound, soundColor)}
+            {row(t("health_mic"), mic, a.mic && a.mic.attached === false && !a.mic.muted ? HEALTH_COLORS.bad : undefined)}
+          </>}
+      </div>
+    </PanelSectionRow>
+  );
+}
+
 function StreamControls({ platform, color, ready, beforeStart, clip }: {
   platform: StreamPlatform; color: string; ready: boolean;
   beforeStart?: () => Promise<void>; clip?: boolean;
@@ -447,6 +559,7 @@ function StreamControls({ platform, color, ready, beforeStart, clip }: {
           </div>
         </PanelSectionRow>
       )}
+      {mine && <HealthPanel />}
       {mine && (
         <PanelSectionRow>
           <Focusable flow-children="row" style={{ display: "flex", gap: 6, width: "100%" }}>

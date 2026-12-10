@@ -39,6 +39,22 @@ class SourceFrameTests(unittest.TestCase):
     def test_corrupted_frame_is_dropped(self):
         self.assertTrue(self.gc.source_frame_problem(FULL, FULL[2], None, corrupted=True))
 
+    # Game switch (dreemur-e's analysis): gamescope changes BGRx <-> NV12 with
+    # no new caps and the same 1280x800 metadata, so the size must be checked
+    # even when the metadata is there.
+    def test_nv12_frame_while_bgrx_is_announced_is_dropped(self):
+        nv12 = 1280 * 800 * 3 // 2
+        self.assertTrue(self.gc.source_frame_problem(FULL, nv12, (1280, 800)))
+
+    def test_bgrx_frame_while_nv12_is_announced_is_dropped(self):
+        nv12 = (1280, 800, 1280 * 800 * 3 // 2)
+        why = self.gc.source_frame_problem(nv12, FULL[2], (1280, 800))
+        self.assertIn("format", why)
+
+    def test_padded_frame_with_metadata_is_kept(self):
+        padded = 1280 * 4 * 800 + 256 * 800      # lines aligned on a wider stride
+        self.assertIsNone(self.gc.source_frame_problem(FULL, padded, (1280, 800)))
+
     def test_unknown_format_keeps_the_frame(self):
         self.assertIsNone(self.gc.source_frame_problem(None, 12, None))
 
