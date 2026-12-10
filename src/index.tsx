@@ -112,6 +112,7 @@ function LiveSection() {
   const [keySet, setKeySet] = useState(false);
   const [title, setTitle] = useState("");
   const [gameName, setGameName] = useState("");
+  const [clipLen, setClipLen] = useState(30);          // #30 : durée des clips
   // device flow
   const [authing, setAuthing] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
@@ -123,6 +124,7 @@ function LiveSection() {
       setKeySet(!!c?.key_set);
       if (typeof c?.title === "string") setTitle(c.title);
       if (typeof c?.game_name === "string") setGameName(c.game_name);
+      if (typeof c?.clip_duration === "number") setClipLen(c.clip_duration);
     }).catch(() => {});
 
   useEffect(() => { refresh(); }, []);
@@ -196,6 +198,15 @@ function LiveSection() {
         <div style={{ fontSize: 11, opacity: 0.75, color: "#fff" }}>
           <IcController /> {t("category_auto")}{gameName ? ` : ${gameName}` : " " + t("category_detect")}
         </div>
+      </PanelSectionRow>
+      {/* #30 : durée des clips créés par le bouton Clip (Twitch : 5 à 60 s). */}
+      <PanelSectionRow>
+        <DropdownItem label={t("clip_length")} selectedOption={clipLen}
+          rgOptions={[15, 30, 45, 60].map((s) => ({ data: s, label: t("clip_seconds", { s }) }))}
+          onChange={(e: any) => {
+            setClipLen(e.data);
+            call<[number], any>("set_clip_duration", e.data).catch(() => {});
+          }} />
       </PanelSectionRow>
       <StreamControls platform="twitch" color={TWITCH} ready={keySet} clip
         beforeStart={async () => {

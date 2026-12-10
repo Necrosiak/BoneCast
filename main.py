@@ -306,6 +306,7 @@ class Plugin:
             "key_set": bool(cfg.get("key")),
             "title": cfg.get("title", ""),
             "game_name": cfg.get("game_name", ""),
+            "clip_duration": cls._clip_duration(cfg),
             # Chaîne de l'overlay : override manuel sinon = ta propre chaîne (login OAuth).
             "channel": cfg.get("channel") or oauth.get("login", ""),
             "overlay_on": ov_pf == "twitch",
@@ -1092,13 +1093,36 @@ class Plugin:
                     "detail": (body or {}).get("message", "")}
         return None
 
+    # #30 : durée du clip, choisie dans l'onglet Twitch. Twitch accepte de 5 à
+    # 60 s (30 par défaut) via le paramètre `duration` de POST /helix/clips.
+    _CLIP_DURATIONS = (15, 30, 45, 60)
+
+    @classmethod
+    def _clip_duration(cls, cfg=None):
+        d = (cfg if cfg is not None else cls._load_cfg()).get("clip_duration")
+        return d if d in cls._CLIP_DURATIONS else 30
+
+    @classmethod
+    async def set_clip_duration(cls, seconds=30):
+        try:
+            seconds = int(seconds)
+        except (TypeError, ValueError):
+            return {"ok": False, "error": "invalid"}
+        if seconds not in cls._CLIP_DURATIONS:
+            return {"ok": False, "error": "invalid"}
+        cfg = cls._load_cfg()
+        cfg["clip_duration"] = seconds
+        cls._save_cfg(cfg)
+        return {"ok": True, "clip_duration": seconds}
+
     @classmethod
     async def create_clip(cls):
-        """Clip des ~30 dernières secondes du live (POST /helix/clips)."""
+        """Clip des dernières secondes du live (POST /helix/clips), durée #30."""
         bid = cls._broadcaster_id()
         if not bid:
             return {"ok": False, "error": "not_logged_in"}
-        st, body = await cls._api("POST", "clips", params={"broadcaster_id": bid})
+        st, body = await cls._api("POST", "clips", params={
+            "broadcaster_id": bid, "duration": str(cls._clip_duration())})
         if err := cls._scope_error(st, body):
             return err
         data = (body or {}).get("data") or []
