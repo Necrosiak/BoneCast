@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.9.2 — 2026-12-10
+
+### New
+
+- **Controller shortcut for Twitch clips.** In the Twitch tab, "Set shortcut" records a button or a combination; during a live on Twitch, holding it for half a second creates a clip of the length you chose, even while a game is in front. The hold avoids clips by accident, and a second clip can't be asked within 10 seconds. The result shows in the BoneCast menu. Works with the Steam Deck buttons (including the back buttons L4, R4, L5, R5), the Steam Controller and other controllers (A, B, X, Y, d-pad) ([#30](https://github.com/Necrosiak/BoneCast/issues/30)).
+- Steam does not pass controller buttons to plugins while a game is in front, so BoneCast reads the controllers itself, only during a live on Twitch with a shortcut set, without taking them from Steam or the game. No button is ever written to the logs. The controller reader comes from Steamcord's voice shortcut.
+
+Validation: new tests cover the hold, a short press, a partial combination, the 10-second wait, reading only during a Twitch live and the refused buttons; all Python (100) and JavaScript tests, type check and build pass. On a BC-250 the reader found the Steam Controller dongle and the other controllers. Not yet tested with a real clip on a live.
+
 ## 0.9.1 — 2026-12-10
 
 ### Fixes
