@@ -2569,11 +2569,13 @@ class Plugin:
             if not cin:
                 # Pas de caméra : le live part quand même, sans incrustation.
                 logger.warning("[webcam] aucune caméra utilisable : live sans webcam")
-        # A microphone is opened even when initially muted. Its second audio
-        # input can make FFmpeg read video in bursts just like a webcam.
-        # Resolve it before choosing the timestamps, so the feeder and FFmpeg
-        # agree on frame-count timing whenever another live input is present.
-        s = await cls._default_source()
+        # The microphone is only part of the live when its setting is on at
+        # the start (#16): even muted, its extra audio input made the stream
+        # choppy on a Steam Deck, and removing it fixed it. It can still be
+        # muted and unmuted during the live; turning it on mid-live needs a
+        # new live. Resolved before choosing the timestamps, so the feeder and
+        # FFmpeg agree on frame-count timing whenever another input is present.
+        s = await cls._default_source() if st.get("mic") else None
         mic_src = s if s and not s.startswith("@") else None
         # #28 : alertes = une entrée de plus, horodatée par son rang comme le jeu.
         al = cls._alerts_cfg(cfg)
@@ -2588,10 +2590,8 @@ class Plugin:
                 *tq, *cls._PULSE_IN, "-i", mon]
         audio_idx = [2 if cin else 1]         # entrées audio à mixer (son du jeu d'abord)
         nxt = audio_idx[0] + 1
-        # Micro (#8) : branché à CHAQUE live dès qu'il existe, coupé au départ
-        # si le réglage est désactivé, pour pouvoir l'activer en direct.
-        # Avant, réglage désactivé = micro absent du live, et l'activer ensuite
-        # ne faisait rien avant le prochain live.
+        # Micro (#8, #16) : branché seulement si le réglage est activé au
+        # lancement ; il se coupe et se rétablit ensuite en direct.
         mic_idx = None
         mic_on = bool(st.get("mic"))
         if mic_src:
