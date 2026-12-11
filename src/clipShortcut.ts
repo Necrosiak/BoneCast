@@ -8,7 +8,7 @@
 // Les identifiants sont ceux d'EGamepadButton dans les deux cas.
 
 // Boutons que le backend sait lire en jeu (pad_watch.HID_SUPPORTED_BUTTONS).
-export const SUPPORTED = new Set([0, 1, 2, 3, 20, 21, 22, 23, 32, 33, 44, 45]);
+export const SUPPORTED = new Set([0, 1, 2, 3, 20, 21, 22, 23, 28, 29, 30, 31, 32, 33, 35, 36, 44, 45]);
 
 // Anciens builds : croix en 4..7 ; on la ramène sur les ids récents (20..23).
 const LEGACY_DPAD: Record<number, number> = { 4: 20, 5: 23, 6: 21, 7: 22 };

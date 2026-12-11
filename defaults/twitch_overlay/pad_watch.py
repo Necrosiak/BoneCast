@@ -123,6 +123,14 @@ HID_TRITON_TO_STEAM = {
     0x00000100: 33,   # R5
     0x00020000: 44,   # L4
     0x00000080: 45,   # R4
+    # Mesurés le 11/12 sur une Steam Controller (dongle) en croisant hidraw et
+    # RegisterForControllerInputMessages ; mêmes bits que la table de SDL.
+    0x00080000: 30,   # LB
+    0x00000200: 31,   # RB
+    0x08000000: 28,   # LT enfoncée à fond
+    0x00800000: 29,   # RT enfoncée à fond
+    0x00000040: 35,   # View
+    0x00004000: 36,   # Menu
 }
 
 # Manette intégrée du Steam Deck (28de:1205, interface manette). Rapport de
@@ -146,6 +154,13 @@ HID_DECK_TO_STEAM = {
     0x00010000: 33,    # R5
     1 << 41: 44,       # L4
     1 << 42: 45,       # R4
+    # Bits de SDL (non mesurés sur un Deck), identifiants Steam mesurés le 11/12.
+    0x00000008: 30,    # L1
+    0x00000004: 31,    # R1
+    0x00000002: 28,    # L2 enfoncée à fond
+    0x00000001: 29,    # R2 enfoncée à fond
+    0x00001000: 35,    # View
+    0x00004000: 36,    # Menu
 }
 HID_SUPPORTED_BUTTONS = frozenset(HID_TRITON_TO_STEAM.values()) | frozenset(HID_DECK_TO_STEAM.values())
 
@@ -171,7 +186,20 @@ EVDEV_TO_STEAM = {
     0x221: 21,    # BTN_DPAD_DOWN
     0x222: 22,    # BTN_DPAD_LEFT
     0x223: 23,    # BTN_DPAD_RIGHT
+    0x136: 30,    # BTN_TL     = LB
+    0x137: 31,    # BTN_TR     = RB
+    0x138: 28,    # BTN_TL2    = LT (manettes à gâchettes tout-ou-rien)
+    0x139: 29,    # BTN_TR2    = RT
+    0x13A: 35,    # BTN_SELECT = View
+    0x13B: 36,    # BTN_START  = Menu
 }
+# Gâchettes analogiques de la manette virtuelle de Steam (« X-Box 360 pad »,
+# 0..255) : comptées comme tenues une fois presque au fond. Seulement sur elle :
+# ailleurs ABS_Z/ABS_RZ peut être un stick, qu'on ne doit pas prendre pour une
+# gâchette.
+ABS_Z, ABS_RZ = 0x02, 0x05
+TRIGGER_AXES = {ABS_Z: 28, ABS_RZ: 29}
+TRIGGER_ON, TRIGGER_OFF = 200, 150
 _EVENT = struct.Struct("llHHi")
 
 
@@ -243,6 +271,7 @@ class HidControllerWatcher:
         self._log = log
         self._fds = {}                   # fd -> node
         self._masks = {}                 # fd -> boutons Steam tenus (frozenset)
+        self._trig = set()               # fd dont les gâchettes analogiques comptent
         self._held = frozenset()
         self._closed = False
         self._last_count = -1
@@ -266,6 +295,13 @@ class HidControllerWatcher:
                 continue
             self._fds[fd] = node
             self._masks[fd] = frozenset()
+            if node.startswith("input/"):
+                try:
+                    _bus, vendor, product = _ident(fd)
+                    if vendor == VENDOR_VALVE and product == STEAM_VIRTUAL_GAMEPAD:
+                        self._trig.add(fd)
+                except OSError:
+                    pass
             try:
                 self._loop.add_reader(fd, self._readable, fd)
             except Exception:
@@ -288,6 +324,7 @@ class HidControllerWatcher:
             pass
         self._fds.pop(fd, None)
         self._masks.pop(fd, None)
+        self._trig.discard(fd)
 
     def close(self):
         self._closed = True
@@ -322,6 +359,12 @@ class HidControllerWatcher:
                     _s, _us, etype, code, value = _EVENT.unpack_from(data, i)
                     if etype == EV_KEY and code in EVDEV_TO_STEAM:
                         (held.add if value else held.discard)(EVDEV_TO_STEAM[code])
+                    elif etype == EV_ABS and code in TRIGGER_AXES and fd in self._trig:
+                        btn = TRIGGER_AXES[code]
+                        if value >= TRIGGER_ON:
+                            held.add(btn)
+                        elif value <= TRIGGER_OFF:
+                            held.discard(btn)
                     elif etype == EV_ABS and code in (ABS_HAT0X, ABS_HAT0Y):
                         neg, pos = (22, 23) if code == ABS_HAT0X else (20, 21)
                         held.discard(neg)

@@ -119,12 +119,64 @@ class ClipShortcutTests(unittest.IsolatedAsyncioTestCase):
         for bad in (None, "x", {"buttons": "32"}, {"buttons": [1, 2, 3, 20, 21]}):
             r = await Plugin.set_clip_shortcut(bad)
             self.assertFalse(r["ok"])
-        self.assertEqual((await self._set([28]))["error"], "unsupported")   # LT
+        self.assertEqual((await self._set([34]))["error"], "unsupported")   # Guide
 
     def test_supported_buttons_match_frontend(self):
         ts = (ROOT / "src" / "clipShortcut.ts").read_text()
         ids = ts.split("SUPPORTED = new Set([", 1)[1].split("]", 1)[0]
         self.assertEqual({int(x) for x in ids.split(",")}, set(pad_watch.HID_SUPPORTED_BUTTONS))
+
+
+class PadButtonsTests(unittest.TestCase):
+    """Lecture réelle des événements evdev et des rapports Valve (#30)."""
+
+    def _watcher(self, node="input/event99", steam_pad=False):
+        import os
+        seen = []
+        loop = MagicMock()
+        w = pad_watch.HidControllerWatcher(loop, lambda held: seen.append(set(held)))
+        r, wr = os.pipe()
+        os.set_blocking(r, False)
+        w._fds[r] = node
+        w._masks[r] = frozenset()
+        if steam_pad:
+            w._trig.add(r)
+        for fd in (r, wr):
+            self.addCleanup(os.close, fd)
+        return w, r, wr, seen
+
+    def _events(self, wr, *evs):
+        import os
+        os.write(wr, b"".join(pad_watch._EVENT.pack(0, 0, t, c, v) for t, c, v in evs))
+
+    def test_shoulders_triggers_and_start_select_buttons(self):
+        w, r, wr, seen = self._watcher()
+        EV_KEY = 0x01
+        self._events(wr, (EV_KEY, 0x136, 1), (EV_KEY, 0x137, 1), (EV_KEY, 0x138, 1),
+                     (EV_KEY, 0x139, 1), (EV_KEY, 0x13A, 1), (EV_KEY, 0x13B, 1))
+        w._readable(r)
+        self.assertEqual(seen[-1], {30, 31, 28, 29, 35, 36})
+
+    def test_analog_triggers_only_on_steam_virtual_pad(self):
+        EV_ABS = 0x03
+        w, r, wr, seen = self._watcher(steam_pad=True)
+        self._events(wr, (EV_ABS, 0x02, 255), (EV_ABS, 0x05, 210))
+        w._readable(r)
+        self.assertEqual(seen[-1], {28, 29})
+        self._events(wr, (EV_ABS, 0x02, 180), (EV_ABS, 0x05, 100))   # hystérésis
+        w._readable(r)
+        self.assertEqual(seen[-1], {28})
+        other, r2, wr2, seen2 = self._watcher()
+        self._events(wr2, (EV_ABS, 0x02, 255))   # un stick sur une autre manette
+        other._readable(r2)
+        self.assertFalse(any(seen2))
+
+    def test_steam_controller_and_deck_bits(self):
+        tri = pad_watch._steam_buttons(pad_watch.HID_TRITON_TO_STEAM,
+                                       0x00080000 | 0x00000200 | 0x08000000 | 0x00800000 | 0x40 | 0x4000)
+        self.assertEqual(tri, {30, 31, 28, 29, 35, 36})
+        deck = pad_watch._steam_buttons(pad_watch.HID_DECK_TO_STEAM, 0x0F | 0x1000 | 0x4000)
+        self.assertEqual(deck, {30, 31, 28, 29, 35, 36})
 
 
 if __name__ == "__main__":
