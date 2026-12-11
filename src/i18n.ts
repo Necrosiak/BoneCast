@@ -1,32 +1,52 @@
 // i18n — BoneCast
-// Languages: en, fr, de, es, it, pt, nl, pl, ru
+// Languages: en, fr, de, es, it, pt, nl, pl, ru, zh-CN, zh-TW, ja, ko
+import zhCN from "./locales/zh-CN";
+import zhTW from "./locales/zh-TW";
+import ja from "./locales/ja";
+import ko from "./locales/ko";
 // Auto-detected from the SteamOS language (LocalizationManager), fallback navigator.language
 // Same pattern as Steamcord's src/i18n.ts.
 
-type Locale = "en" | "fr" | "de" | "es" | "it" | "pt" | "nl" | "pl" | "ru";
+type Locale = "en" | "fr" | "de" | "es" | "it" | "pt" | "nl" | "pl" | "ru" | "zh-CN" | "zh-TW" | "ja" | "ko";
 type Dict = Record<string, string>;
 
 const STEAM_MAP: Record<string, Locale> = {
   english: "en", french: "fr", german: "de",
   spanish: "es", portuguese: "pt", italian: "it",
   dutch: "nl", polish: "pl", russian: "ru",
+  schinese: "zh-CN", tchinese: "zh-TW", japanese: "ja", koreana: "ko", korean: "ko",
 };
 const NAV_MAP: Record<string, Locale> = {
   en: "en", fr: "fr", de: "de", es: "es",
-  it: "it", pt: "pt", nl: "nl", pl: "pl", ru: "ru",
+  it: "it", pt: "pt", nl: "nl", pl: "pl", ru: "ru", ja: "ja", ko: "ko",
 };
+
+function localeFromTag(value: string): Locale | undefined {
+  const [language, ...subtags] = value.toLowerCase().replace(/_/g, "-").split("-");
+  if (language === "zh") {
+    if (subtags[0] === "hant") return "zh-TW";
+    if (subtags[0] === "hans") return "zh-CN";
+    return /^(tw|hk|mo)$/.test(subtags[0] ?? "") ? "zh-TW" : "zh-CN";
+  }
+  return Object.prototype.hasOwnProperty.call(NAV_MAP, language) ? NAV_MAP[language] : undefined;
+}
 
 function detectLocale(): Locale {
   try {
     const lm = (window as any).LocalizationManager;
     for (const k of ["m_strLanguage", "strLanguage", "language"]) {
       const v: string = lm?.[k];
-      if (typeof v === "string" && STEAM_MAP[v.toLowerCase()]) return STEAM_MAP[v.toLowerCase()];
+      if (typeof v !== "string") continue;
+      const token = v.trim().toLowerCase();
+      const locale = Object.prototype.hasOwnProperty.call(STEAM_MAP, token)
+        ? STEAM_MAP[token]
+        : localeFromTag(token);
+      if (locale) return locale;
     }
   } catch {}
   try {
-    const nav = navigator.language?.split("-")[0].toLowerCase();
-    if (nav && NAV_MAP[nav]) return NAV_MAP[nav];
+    const nav = localeFromTag(navigator.language ?? "");
+    if (nav) return nav;
   } catch {}
   return "en";
 }
@@ -34,6 +54,10 @@ function detectLocale(): Locale {
 let _locale: Locale | null = null;
 
 const T: Record<Locale, Dict> = {
+  "zh-CN": zhCN,
+  "zh-TW": zhTW,
+  ja,
+  ko,
   en: {
     tab_stream: "Stream",
     tab_output: "Output",
