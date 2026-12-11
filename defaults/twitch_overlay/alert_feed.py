@@ -205,6 +205,15 @@ class _Cdp:
         await self.ws.close()
 
 
+async def grant_user_gesture(page):
+    """Fait compter la page comme touchée par l'utilisateur (lecture vidéo permise)."""
+    try:
+        await page.send("Runtime.evaluate", {"expression": "0", "userGesture": True},
+                        timeout=5)
+    except Exception:
+        pass
+
+
 class AlertFeed:
     """Une page d'alertes pour un live. start() ne bloque pas : la page s'ouvre
     en tâche de fond, le live part tout de suite avec une couche transparente."""
@@ -261,6 +270,13 @@ class AlertFeed:
                 return
             page = await _Cdp.open(session, target["webSocketDebuggerUrl"])
             await page.send("Page.enable")
+            # #28 : la vue cachée n'a jamais reçu de clic, donc Chromium refuse
+            # de lire les vidéos qu'elle lance (NotAllowedError, mesuré le
+            # 11/12 sur la BC-250 ; GIF et animations CSS passent). Les
+            # animations d'alertes Twitch sont des vidéos : sans ce « geste »,
+            # seul le son passait. Un geste suffit pour toute la page, à
+            # refaire seulement si elle se recharge.
+            await grant_user_gesture(page)
             await page.send("Emulation.setDefaultBackgroundColorOverride",
                             {"color": {"r": 0, "g": 0, "b": 0, "a": 0}})
             await page.send("Page.startScreencast", {
@@ -284,6 +300,9 @@ class AlertFeed:
                 if ev is None:
                     self.log.warning("[alertes] page fermée : la dernière image reste")
                     return
+                if ev.get("method") == "Page.loadEventFired":
+                    asyncio.ensure_future(grant_user_gesture(page))
+                    continue
                 if ev.get("method") != "Page.screencastFrame":
                     continue
                 p = ev.get("params") or {}

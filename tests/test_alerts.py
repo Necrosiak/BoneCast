@@ -93,6 +93,26 @@ class AlertFeedWithoutSteamTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("SECRET-TOKEN", "\n".join(logs.output))
 
 
+class UserGestureTests(unittest.IsolatedAsyncioTestCase):
+    async def test_page_is_marked_as_touched_so_alert_videos_play(self):
+        sent = []
+
+        class Page:
+            async def send(self, method, params=None, timeout=10):
+                sent.append((method, params))
+                return {}
+
+        await af.grant_user_gesture(Page())
+        self.assertEqual(sent, [("Runtime.evaluate", {"expression": "0", "userGesture": True})])
+
+    async def test_a_dead_page_does_not_break_the_feed(self):
+        class Page:
+            async def send(self, method, params=None, timeout=10):
+                raise ConnectionError("cdp closed")
+
+        await af.grant_user_gesture(Page())
+
+
 class AlertSettingsTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.cfg = {}
