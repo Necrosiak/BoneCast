@@ -16,7 +16,7 @@
 > Part of the Necrosiak plugin suite, alongside
 > [SkullKey](https://github.com/Necrosiak/SkullKey),
 > [Steamcord](https://github.com/Necrosiak/Steamcord) and BC250-Toolkit.
-> The plugin UI is translated into 9 languages and follows your SteamOS language automatically.
+> The plugin UI follows your SteamOS language automatically and supports 13 languages, including Simplified Chinese, Traditional Chinese, Japanese, and Korean.
 
 ---
 

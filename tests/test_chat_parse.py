@@ -63,11 +63,13 @@ class ChatParseTests(unittest.TestCase):
         self.assertEqual(cp.tr("fr", "connecting", ch="abc"), "Connexion au chat de #abc…")
         self.assertEqual(cp.tr("de", "emotes", n=3), "Emotes geladen: 3")
         self.assertEqual(cp.tr("xx", "yt_live"), "YouTube chat connected")
+        self.assertEqual(cp.tr("zh-TW", "connecting", ch="abc"), "正在連線至 #abc 的聊天室…")
+        self.assertEqual(cp.tr("ko", "emotes", n=3), "이모티콘 3개를 불러왔습니다")
         self.assertEqual(cp.tr("en", "follow"), "{name} is now following!")
 
     def test_every_language_has_every_text(self):
         keys = set(cp.I18N["en"])
-        self.assertEqual(len(cp.I18N), 9)
+        self.assertTrue({"zh-CN", "zh-TW", "ja", "ko"}.issubset(cp.I18N))
         for lang, table in cp.I18N.items():
             self.assertEqual(set(table), keys, lang)
 

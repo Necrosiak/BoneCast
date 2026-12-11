@@ -210,7 +210,7 @@ class Plugin:
                          "height": 460, "pos": "tr", "badges": True, "thirdParty": True,
                          "withLive": False, "border": True}
     _OVERLAY_POS = ("tl", "tr", "bl", "br", "left", "right")   # left/right = barre (#14)
-    _UI_LOCALES = ("en", "fr", "de", "es", "it", "pt", "nl", "pl", "ru")
+    _UI_LOCALES = ("en", "fr", "de", "es", "it", "pt", "nl", "pl", "ru", "zh-CN", "zh-TW", "ja", "ko")
     _WATCH_DEFAULTS = {"streams": [], "layout": "corner_br", "scale": 1.0,
                        "opacity": 0.5, "max_fps": 30, "audio": "", "volume": 1.0}
     # ── Réglages du stream (par compte Steam) ────────────────────────────────

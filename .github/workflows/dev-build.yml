@@ -46,6 +46,7 @@ jobs:
           node --test tests/test-menu-entry-toggle.cjs
           node tests/deferred-view.test.cjs
           node --test tests/test-title-editor.cjs
+          node --test tests/test-i18n.cjs
 
       - name: Download Decky Plugin CLI
         run: |
