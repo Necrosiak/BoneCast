@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.5 — 2026-12-11
+
+### New
+
+- **More buttons for the clip shortcut.** LB, RB, LT, RT (pressed all the way), Start and Select can now be part of the Twitch clip shortcut, on the Steam Deck, the Steam Controller and other controllers, including controllers like 8BitDo pads that Steam passes on to games ([#30](https://github.com/Necrosiak/BoneCast/issues/30)).
+
+Validation: on a BC-250 with a Steam Controller, each new button and the LB+RB and LT+RT combinations were read while held; new tests cover these buttons, the analog triggers and their release. All Python (113) and JavaScript (21) tests, type check and build pass. The Steam Deck's own buttons follow SDL's layout and were not yet tested on a Deck.
+
 ## 0.9.4 — 2026-12-11
 
 ### New
