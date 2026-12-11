@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.9.4 — 2026-12-11
+
+### New
+
+- **Simplified Chinese, Traditional Chinese, Japanese and Korean.** The QAM panel, the expanded view and both chat overlays are now translated into these four languages, chosen automatically from your Steam language. Translations by [thedavidweng](https://github.com/thedavidweng) ([#31](https://github.com/Necrosiak/BoneCast/pull/31)).
+
+### Fixes
+
+- **Alert animations missing on the stream.** The alert page runs in a hidden browser view that never gets a click, so the browser refused to play the videos Twitch uses for alert animations: the alert sound reached the stream but not the picture. BoneCast now marks the page as touched when it opens and again if it reloads, so these videos play ([#28](https://github.com/Necrosiak/BoneCast/issues/28)).
+
+Validation: on a BC-250, a test page that starts a video 3 seconds after opening sent 1 picture with 0.9.3 and 92 with this version, and the video shows on the recorded stream; new tests cover the page being marked and a closed page. All Python (110) and JavaScript (21) tests, type check and build pass. Not yet tested with a real Twitch alert.
+
 ## 0.9.3 — 2026-12-11
 
 ### New

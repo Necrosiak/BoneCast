@@ -13,7 +13,7 @@
 > Teil der Necrosiak-Plugin-Suite, neben
 > [SkullKey](https://github.com/Necrosiak/SkullKey),
 > [Steamcord](https://github.com/Necrosiak/Steamcord) und BC250-Toolkit.
-> Die Plugin-Oberfläche ist in 9 Sprachen übersetzt und folgt automatisch der SteamOS-Sprache.
+> Die Plugin-Oberfläche ist in 13 Sprachen übersetzt (darunter vereinfachtes und traditionelles Chinesisch, Japanisch und Koreanisch) und folgt automatisch der SteamOS-Sprache.
 
 ---
 
@@ -100,7 +100,7 @@ Erstellt und gepflegt von **Necrosiak**. Teil der Necrosiak-Plugin-Suite für de
 
 Danke auch an [dreemur-e](https://github.com/dreemur-e) für die Meldungen zu Mikrofon, Titel und Rucklern ([#2](https://github.com/Necrosiak/BoneCast/issues/2), behoben in v0.5.9; [#16](https://github.com/Necrosiak/BoneCast/issues/16), v0.8.11–v0.9.1; den Code der Korrektur beim Spielwechsel und der Stream-Zustandsanzeige, v0.9.3) und die TikTok-Idee, aus der eigenes RTMP wurde ([#4](https://github.com/Necrosiak/BoneCast/issues/4), v0.6.0); an [numeraltrace](https://github.com/numeraltrace) für den Webcam-Wunsch ([#3](https://github.com/Necrosiak/BoneCast/issues/3), v0.7.0); und an [objectivecause](https://github.com/objectivecause) für die Tests des Chat-Overlays unter SteamOS auf einem Legion Go S ([#5](https://github.com/Necrosiak/BoneCast/issues/5), v0.7.1 und v0.7.2).
 
-Danke an [th3tricster](https://github.com/th3tricster) für die Ideen der Cliplänge, des Controller-Clip-Kürzels und der Stream-Alerts ([#30](https://github.com/Necrosiak/BoneCast/issues/30), v0.8.13, v0.9.2; [#28](https://github.com/Necrosiak/BoneCast/issues/28), v0.9.0).
+Danke an [th3tricster](https://github.com/th3tricster) für die Ideen der Cliplänge, des Controller-Clip-Kürzels und der Stream-Alerts ([#30](https://github.com/Necrosiak/BoneCast/issues/30), v0.8.13, v0.9.2; [#28](https://github.com/Necrosiak/BoneCast/issues/28), v0.9.0, v0.9.4). Danke an [thedavidweng](https://github.com/thedavidweng) für die Übersetzungen ins vereinfachte und traditionelle Chinesisch, Japanische und Koreanische ([#31](https://github.com/Necrosiak/BoneCast/pull/31), v0.9.4).
 
 ## KI-Hinweis
 

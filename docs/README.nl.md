@@ -13,7 +13,7 @@
 > Onderdeel van de Necrosiak-pluginsuite, naast
 > [SkullKey](https://github.com/Necrosiak/SkullKey),
 > [Steamcord](https://github.com/Necrosiak/Steamcord) en BC250-Toolkit.
-> De plugin-interface is vertaald in 9 talen en volgt automatisch de SteamOS-taal.
+> De plugin-interface is vertaald in 13 talen (waaronder vereenvoudigd en traditioneel Chinees, Japans en Koreaans) en volgt automatisch de SteamOS-taal.
 
 ---
 
@@ -100,7 +100,7 @@ Gemaakt en onderhouden door **Necrosiak**. Onderdeel van de Necrosiak-pluginsuit
 
 Ook dank aan [dreemur-e](https://github.com/dreemur-e) voor de meldingen over de microfoon, de titel en haperingen ([#2](https://github.com/Necrosiak/BoneCast/issues/2), opgelost in v0.5.9; [#16](https://github.com/Necrosiak/BoneCast/issues/16), v0.8.11–v0.9.1; de code van de oplossing bij het wisselen van game en van het statuspaneel, v0.9.3) en het TikTok-idee dat eigen RTMP werd ([#4](https://github.com/Necrosiak/BoneCast/issues/4), v0.6.0); aan [numeraltrace](https://github.com/numeraltrace) voor het webcamverzoek ([#3](https://github.com/Necrosiak/BoneCast/issues/3), v0.7.0); en aan [objectivecause](https://github.com/objectivecause) voor het testen van de chat-overlay op SteamOS met een Legion Go S ([#5](https://github.com/Necrosiak/BoneCast/issues/5), v0.7.1 en v0.7.2).
 
-Dank aan [th3tricster](https://github.com/th3tricster) voor de ideeën van de cliplengte, de controller-sneltoets voor clips en de stream-alerts ([#30](https://github.com/Necrosiak/BoneCast/issues/30), v0.8.13, v0.9.2; [#28](https://github.com/Necrosiak/BoneCast/issues/28), v0.9.0).
+Dank aan [th3tricster](https://github.com/th3tricster) voor de ideeën van de cliplengte, de controller-sneltoets voor clips en de stream-alerts ([#30](https://github.com/Necrosiak/BoneCast/issues/30), v0.8.13, v0.9.2; [#28](https://github.com/Necrosiak/BoneCast/issues/28), v0.9.0, v0.9.4). Dank aan [thedavidweng](https://github.com/thedavidweng) voor de vertalingen in vereenvoudigd en traditioneel Chinees, Japans en Koreaans ([#31](https://github.com/Necrosiak/BoneCast/pull/31), v0.9.4).
 
 ## AI-vermelding
 
