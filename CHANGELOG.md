@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.9.6 — 2026-12-12
+
+### Fixes
+
+- **Choppy webcam during a live.** BoneCast wrote the live straight to the network from FFmpeg, so each slow network write held everything else. The game picture just waited, but the webcam dropped its frames and came back in bursts: on a Steam Deck, viewers saw it at about 1 frame per second, while a local recording stayed smooth. The live output now goes through FFmpeg's fifo muxer, a queue of about 5 seconds, so a slow network no longer holds the webcam. A network cut still stops the live as before, so the automatic reconnect keeps working ([#29](https://github.com/Necrosiak/BoneCast/issues/29)).
+- **Webcam frame rate.** BoneCast now asks the webcam for 30 frames per second instead of keeping the camera's default, which depends on the driver (some cameras default to 120, others to a few frames per second). A camera that can't do 30 picks its nearest rate.
+
+Validation: on a test bench running the same FFmpeg command as BoneCast, with a fake webcam sending 24 changing frames per second, the live server received 220 to 310 webcam changes in 25 seconds before this fix and 415 to 418 after, with FFmpeg 9.0.2 and 7.1.5; the webcam no longer drops frames. A cut RTMP connection still stops FFmpeg after 7 seconds. New tests cover the fifo output, the live + recording output and the webcam rate. All Python (116) and JavaScript (21) tests pass. Not yet tested on a real live from a Steam Deck.
+
 ## 0.9.5 — 2026-12-11
 
 ### New
