@@ -32,9 +32,14 @@ PROBE_MODE = "--probe-size" in sys.argv
 # BoneCast #17 : avec la webcam, ffmpeg horodate l'image du jeu par son rang
 # (rang / cadence) et non plus à la lecture. Le métronome doit alors écrire
 # EXACTEMENT FPS images par seconde de temps réel : en retard, il rattrape
-# (jusqu'à 1 s) au lieu de sauter des images, sinon l'image prendrait de
-# l'avance sur le son.
+# au lieu de sauter des images, sinon l'image prendrait de l'avance sur le son.
 STEADY_MODE = "--steady" in sys.argv   # affiche la taille native de l'écran jeu, puis quitte
+# #29: the catch-up used to stop at 1 s. When FFmpeg stopped reading for
+# longer (1.2 to 14 s measured at the start of a live), the game picture
+# stayed that far behind the webcam for the whole live, and the webcam frames
+# had to wait for it: about 1 fps, in bursts. Measured on a test bench: a 2 s
+# gap without catch-up left 22 webcam changes in 25 s, 341 with it.
+STEADY_CATCHUP_MAX = 15.0
 OUT_FD = None
 if STDOUT_MODE:
     # La sortie standard ne transporte plus que des images : on la garde sur un
@@ -451,6 +456,13 @@ def frame_at(ring, t, fallback):
     return ring[0][1] if ring else fallback
 
 
+def catch_up(delay, steady, limit=STEADY_CATCHUP_MAX):
+    """En retard de `-delay` s : rattraper (écrire sans attendre jusqu'à
+    revenir à l'heure) ou repartir de maintenant. Sans --steady, ffmpeg
+    horodate à la lecture : jamais de rafale."""
+    return steady and -delay <= limit
+
+
 def start_metronome():
     """Garantit 30 images/s dans le tuyau, quoi que fasse la capture.
 
@@ -476,7 +488,7 @@ def start_metronome():
             delay = nxt - time.monotonic()
             if delay > 0:
                 time.sleep(delay)
-            elif not STEADY_MODE or delay < -1.0:
+            elif not catch_up(delay, STEADY_MODE):
                 nxt = time.monotonic()       # en retard : on repart, sans rafale
             try:
                 if BRB["on"]:

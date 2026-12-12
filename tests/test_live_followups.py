@@ -300,6 +300,30 @@ class RtmpFifoTests(unittest.TestCase):
         self.assertTrue(mkv.startswith("[f=matroska]"))
 
 
+class OverlayStopDuringStartTests(unittest.TestCase):
+    def test_overlay_closed_while_starting_is_not_an_error(self):
+        # #29: stop_overlay during the 2.5 s start check ended in an AttributeError.
+        async def run():
+            proc = types.SimpleNamespace(returncode=None, pid=1, stdout=FakeStream([]), stderr=FakeStream([]))
+            async def wait():
+                Plugin._overlay_proc = None          # stop_overlay meanwhile
+                return 0
+            proc.wait = wait
+            with mock.patch("asyncio.create_subprocess_exec", mock.AsyncMock(return_value=proc)), \
+                 mock.patch.object(module, "create_task", side_effect=lambda coro: coro.close()):
+                return await Plugin._start_overlay_unlocked("twitch")
+        cfg = {"channel": "someone"}
+        with mock.patch.object(Plugin, "_load_cfg", return_value=cfg), \
+             mock.patch.object(Plugin, "_overlay_state_dir", return_value="/tmp/not-created"), \
+             mock.patch.object(Plugin, "_write_overlay_state"), \
+             mock.patch.object(Plugin, "_overlay_python_hint", mock.AsyncMock(return_value=None)), \
+             mock.patch.object(Plugin, "_overlay_proc", None), \
+             mock.patch.object(Plugin, "_start_follows") as follows:
+            r = asyncio.run(run())
+        self.assertEqual(r, {"ok": False, "error": "overlay_stopped"}, r)
+        follows.assert_not_called()
+
+
 class MixerTests(unittest.TestCase):
     def tearDown(self):
         Plugin._stream_proc = None

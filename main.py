@@ -1467,12 +1467,17 @@ class Plugin:
             # afficher « activé » sans rien à l'écran (BoneCast #5) : on attend
             # un court instant et on remonte l'échec.
             from asyncio import wait_for as _wf
+            proc = cls._overlay_proc
             try:
-                await _wf(cls._overlay_proc.wait(), 2.5)
+                await _wf(proc.wait(), 2.5)
             except Exception:
                 pass
-            if cls._overlay_proc.returncode is not None:
-                code = cls._overlay_proc.returncode
+            if cls._overlay_proc is not proc:
+                # #29: closed during these 2.5 s (stop_overlay doesn't take
+                # the start lock); this used to end in an AttributeError.
+                return {"ok": False, "error": "overlay_stopped"}
+            if proc.returncode is not None:
+                code = proc.returncode
                 cls._overlay_proc = None
                 cls._overlay_platform = None
                 logger.warning(f"[overlay] arrêté au démarrage (code {code})")
@@ -2797,7 +2802,7 @@ class Plugin:
             cam_graph = cls._webcam_overlay(1, cap_w, cap_h,
                                             wc["pos"], size, cls._cam_zmq_port,
                                             (pw, ph))
-            logger.info(f"[webcam] {cam['name']} ({cam['dev']}) {' '.join(cin[-6:-2])} "
+            logger.info(f"[webcam] {cam['name']} ({cam['dev']}) {' '.join(cin[-8:-2])} "
                         f"coin={wc['pos']} {size}%")
         # Vidéo : encodeur matériel (NVENC/VAAPI) si dispo/choisi, sinon logiciel x264.
         VF = "\0vf"                            # emplacement du graphe, remplacé plus bas

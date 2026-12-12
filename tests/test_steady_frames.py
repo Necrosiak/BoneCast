@@ -27,6 +27,17 @@ class SteadyFrameTests(unittest.TestCase):
         self.assertEqual(len(set(sent)), len(sent))
         self.assertEqual(sent[0], "f1")        # captured at 10.026 <= 10.033
 
+    def test_catches_up_after_a_long_ffmpeg_pause(self):
+        # #29: a 1.2-14 s pause at the start of a live used to leave the game
+        # behind the webcam for good (the catch-up stopped at 1 s).
+        self.assertTrue(self.gc.catch_up(-0.5, True))
+        self.assertTrue(self.gc.catch_up(-2.7, True))
+        self.assertTrue(self.gc.catch_up(-14.0, True))
+        self.assertFalse(self.gc.catch_up(-self.gc.STEADY_CATCHUP_MAX - 1, True))
+
+    def test_no_burst_without_steady_timing(self):
+        self.assertFalse(self.gc.catch_up(-0.5, False))
+
     def test_old_frames_are_dropped_but_one_is_always_kept(self):
         ring = []
         self.gc.keep_recent(ring, 0.0, "a")
