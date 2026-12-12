@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.9.7 — 2026-12-12
+
+### Fixes
+
+- **Choppy webcam during a live, continued.** When FFmpeg stops reading the game picture for a moment, BoneCast catches up the missed time so the game and the webcam stay in step. It only caught up the first second. At the start of a live FFmpeg can pause for 1 to 3 seconds, so the game picture stayed behind the webcam for the whole live, and the webcam frames had to wait for it and came out in bursts of about 1 to 2 frames per second. BoneCast now catches up pauses of up to 15 seconds ([#29](https://github.com/Necrosiak/BoneCast/issues/29)).
+- **Chat overlay error.** Turning the chat overlay off while it was still starting ended in an `AttributeError` in the log and an error in the panel. It now just stays off.
+- **Webcam log line.** The log shows the webcam format again (`-input_format`).
+
+Validation: on a test bench feeding FFmpeg like BoneCast does, with a fake webcam sending 24 changing frames per second, a 2-second pause in the game picture left 22 webcam changes in 25 seconds without the fix and 341 with it (154 with no pause at all). New tests cover the catch-up rule and turning the overlay off while it starts. All Python (119) and JavaScript (21) tests, type check and build pass. Not yet tested on a real live from a Steam Deck.
+
 ## 0.9.6 — 2026-12-12
 
 ### Fixes
