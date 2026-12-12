@@ -2240,6 +2240,8 @@ class Plugin:
     # jeu + micro mélangés bridaient la lecture des images à ~13/s.
     _PULSE_IN = ["-fragment_size", "3840", "-f", "pulse"]
 
+    _WEBCAM_FPS = 30
+
     @classmethod
     async def _webcam_input(cls, dev, want_w):
         from asyncio import create_subprocess_exec, wait_for
@@ -2256,9 +2258,13 @@ class Plugin:
         if not mode:
             return None
         fmt, (cw, ch) = mode
+        # #29: without a requested rate the camera keeps its driver default,
+        # which can be very low (3-8 fps in a live, while the same camera gave
+        # 24 fps when asked for 30). A rate the camera can't do is not an
+        # error: the driver picks the nearest one (measured: 7 asked, 25 given).
         return [*await cls._input_queue(), "-use_wallclock_as_timestamps", "1",
                 "-f", "v4l2", "-input_format", fmt, "-video_size", f"{cw}x{ch}",
-                "-i", dev]
+                "-framerate", str(cls._WEBCAM_FPS), "-i", dev]
 
     @classmethod
     def _webcam_overlay(cls, idx, cap_w, cap_h, pos, size, zmq_port=None, preview=None):
@@ -2566,6 +2572,14 @@ class Plugin:
         # le second, qui voit alors le live en cours et répond « busy ».
         cls._resume = None                        # l'utilisateur reprend la main
         return await cls._start_stream_locked(record_only, platform)
+
+    # #29: the RTMP output goes through FFmpeg's fifo muxer. Written directly,
+    # every slow network write held the whole pipeline: the game pipe just
+    # waited, but the webcam dropped its frames and came out in bursts
+    # (about 1 fps on a live, 15 when recording to a file). Measured on a
+    # test bench: about 2 to 3 times more webcam frames reach the server. A
+    # network cut still stops FFmpeg, so the live watchdog keeps working.
+    _RTMP_QUEUE = 600                     # packets, about 5 s of video + audio
 
     @classmethod
     async def _start_stream_locked(cls, record_only=False, platform="twitch"):
@@ -2875,10 +2889,12 @@ class Plugin:
             # reprendre le live ou prévenir l'utilisateur. onfail=ignore
             # laissait l'enregistrement tourner avec un faux statut « LIVE ».
             args += ["-flags", "+global_header", "-f", "tee",
-                     f"[f=flv:onfail=abort]{cls._rtmp_target(ingest, key)}"
+                     f"[f=flv:onfail=abort:use_fifo=1:fifo_options=queue_size="
+                     f"{cls._RTMP_QUEUE}]{cls._rtmp_target(ingest, key)}"
                      f"|[f=matroska]{cls._record_path}"]
         else:
-            args += ["-f", "flv", cls._rtmp_target(ingest, key)]
+            args += ["-f", "fifo", "-fifo_format", "flv",
+                     "-queue_size", str(cls._RTMP_QUEUE), cls._rtmp_target(ingest, key)]
         args += cam_out                        # 2e sortie : images d'aperçu de la webcam
         logger.info(f"[stream] encodeur={enc} {w or 'source'}x{h or ''}@{fps} "
                     f"{vb}kbps mic={bool(mic_src)}{'' if mic_on or not mic_src else '(coupé)'} discord={bool(discord_on and disc_mon)} "

@@ -247,6 +247,59 @@ class StreamTimingTests(unittest.TestCase):
                 self.assertEqual(feeder.await_args.kwargs["steady"], expected_steady)
 
 
+class RtmpFifoTests(unittest.TestCase):
+    """#29: the RTMP output goes through the fifo muxer, so a slow network
+    write no longer holds the webcam input."""
+
+    def _args(self, record):
+        from contextlib import ExitStack
+        with ExitStack() as stack:
+            for name, result in {
+                "_gst_python_hint": None, "_default_monitor": "test.monitor",
+                "_default_source": None, "_capture_size": (1280, 720),
+                "_x264_available": True, "_input_queue": [],
+            }.items():
+                stack.enter_context(mock.patch.object(Plugin, name, mock.AsyncMock(return_value=result)))
+            cfg = {"custom": {"url": "rtmp://example.test/live", "key": "k"}}
+            stack.enter_context(mock.patch.object(Plugin, "_load_cfg", return_value=cfg))
+            stack.enter_context(mock.patch("shutil.which", return_value="/usr/bin/ffmpeg"))
+            settings = {**Plugin._STREAM_DEFAULTS, "encoder": "software", "mic": False,
+                        "discord_audio": False, "record": record}
+            stack.enter_context(mock.patch.object(Plugin, "_shared_stream", return_value=settings))
+            stack.enter_context(mock.patch.object(Plugin, "_steamcord_present", return_value=False))
+            stack.enter_context(mock.patch("asyncio.sleep", mock.AsyncMock()))
+            stack.enter_context(mock.patch.object(Plugin, "_new_record_path", return_value="/tmp/not-created.mkv"))
+            stack.enter_context(mock.patch.object(Plugin, "_stream_proc", None))
+            stack.enter_context(mock.patch.object(Plugin, "_cam_preview_size", None))
+            stack.enter_context(mock.patch.object(Plugin, "_pad_refresh"))
+            proc = types.SimpleNamespace(returncode=None, pid=12345,
+                                         stdout=FakeStream([]), stderr=FakeStream([]))
+            spawn = stack.enter_context(mock.patch("asyncio.create_subprocess_exec", mock.AsyncMock(return_value=proc)))
+            stack.enter_context(mock.patch.object(Plugin, "_start_camera_feeder", mock.AsyncMock()))
+            stack.enter_context(mock.patch.object(module, "create_task", side_effect=lambda coro: coro.close()))
+            result = asyncio.run(Plugin._start_stream_unlocked(platform="custom"))
+            self.assertTrue(result["ok"], result)
+            return list(spawn.await_args.args)
+
+    def test_live_output_goes_through_a_fifo(self):
+        args = self._args(record=False)
+        i = args.index("fifo")
+        self.assertEqual(args[i - 1], "-f")
+        self.assertEqual(args[args.index("-fifo_format") + 1], "flv")
+        self.assertEqual(args[args.index("-queue_size") + 1], str(Plugin._RTMP_QUEUE))
+        self.assertTrue(args[args.index("-queue_size") + 2].startswith("rtmp://example.test/live"))
+        self.assertNotIn("flv", args[:i])
+
+    def test_live_and_recording_keeps_a_fifo_on_the_rtmp_side(self):
+        args = self._args(record=True)
+        tee = args[args.index("tee") + 1]
+        rtmp, mkv = tee.split("|")
+        self.assertIn("use_fifo=1", rtmp)
+        self.assertIn(f"fifo_options=queue_size={Plugin._RTMP_QUEUE}", rtmp)
+        self.assertIn("onfail=abort", rtmp)
+        self.assertTrue(mkv.startswith("[f=matroska]"))
+
+
 class MixerTests(unittest.TestCase):
     def tearDown(self):
         Plugin._stream_proc = None

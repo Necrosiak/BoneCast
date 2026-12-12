@@ -111,5 +111,21 @@ class WebcamSettingsTests(unittest.IsolatedAsyncioTestCase):
             Plugin._stream_proc = None; Plugin._cam_zmq_port = None; Plugin._brb_on = False
 
 
+class WebcamInputTests(unittest.IsolatedAsyncioTestCase):
+    async def test_asks_the_camera_for_30_fps(self):
+        # #29: without -framerate the camera kept a 3-8 fps default.
+        class Proc:
+            async def communicate(self):
+                return b"", LISTING.encode()
+        async def fake_exec(*a, **k):
+            return Proc()
+        with patch("asyncio.create_subprocess_exec", fake_exec), \
+                patch.object(Plugin, "_input_queue", return_value=[]):
+            args = await Plugin._webcam_input("/dev/video9", 480)
+        self.assertEqual(args[args.index("-framerate") + 1], "30")
+        self.assertLess(args.index("-framerate"), args.index("-i"))
+        self.assertEqual(args[args.index("-video_size") + 1], "1280x720")
+
+
 if __name__ == "__main__":
     unittest.main()
