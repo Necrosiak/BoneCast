@@ -59,21 +59,47 @@ class AlertHelpersTests(unittest.TestCase):
         self.assertEqual(af.view_size(1280, 800), (1920, 1200))
         self.assertEqual(af.view_size(3840, 2160), (3840, 2160))
 
-    def test_clock_keeps_a_steady_rate_and_closes_the_pipe(self):
+    def test_idle_picture_fills_one_read_of_ffmpeg(self):
+        # #29 : ffmpeg lit par blocs de 4096 octets ; plus petite, l'image
+        # attendait que le bloc se remplisse et bloquait tout le live.
+        png = af.tiny_png()
+        self.assertEqual(len(png), af.READ_BLOCK)
+        pos, tags = 8, []
+        while pos < len(png):
+            n = struct.unpack(">I", png[pos:pos + 4])[0]
+            tag, body = png[pos + 4:pos + 8], png[pos + 8:pos + 8 + n]
+            crc = struct.unpack(">I", png[pos + 8 + n:pos + 12 + n])[0]
+            self.assertEqual(crc, zlib.crc32(tag + body) & 0xFFFFFFFF)
+            tags.append(tag)
+            pos += 12 + n
+        self.assertEqual(tags, [b"IHDR", b"IDAT", b"tEXt", b"IEND"])
+        big = b"x" * 5000
+        self.assertEqual(af.pad_png(big), big)
+
+    def test_feeder_follows_the_reader_without_a_rate(self):
         r, w = os.pipe()
-        clock = af.FrameClock(w, 20, b"F")
-        clock.start()
-        time.sleep(0.5)
-        clock.frame = b"G"
-        time.sleep(0.25)
-        clock.stop()
-        got = b""
-        while chunk := os.read(r, 4096):              # fin de flux = tube fermé
-            got += chunk
+        feeder = af.FrameFeeder(w, b"F" * 4096)
+        feeder.start()
+        got = b"".join(os.read(r, 4096) for _ in range(200))   # lu d'une traite
+        self.assertEqual(got, b"F" * len(got))
+        feeder.frame = b"G" * 4096
+        late = b"".join(os.read(r, 4096) for _ in range(4))
+        self.assertIn(b"G", late)                  # au plus quelques images en file
+        feeder.stop()
+        while os.read(r, 4096):                    # fin de flux = tube fermé
+            pass
         os.close(r)
-        self.assertTrue(13 <= len(got) <= 18, len(got))
-        self.assertIn(b"G", got)
-        self.assertTrue(got.startswith(b"FFFF"))
+
+    def test_feeder_stops_even_if_nobody_reads(self):
+        r, w = os.pipe()
+        feeder = af.FrameFeeder(w, b"F" * 100000)
+        feeder.start()
+        time.sleep(0.1)
+        t0 = time.monotonic()
+        feeder.stop()
+        self.assertLess(time.monotonic() - t0, 1)
+        self.assertFalse(feeder._t.is_alive())
+        os.close(r)
 
 
 class AlertFeedWithoutSteamTests(unittest.IsolatedAsyncioTestCase):
@@ -84,10 +110,8 @@ class AlertFeedWithoutSteamTests(unittest.IsolatedAsyncioTestCase):
                 self.assertLogs("bonecast-test", level="WARNING") as logs:
             feed.start(w)
             await asyncio.sleep(0.4)
+            got = b"".join(os.read(r, 4096) for _ in range(3))
             await feed.stop()
-        got = b""
-        while chunk := os.read(r, 65536):
-            got += chunk
         os.close(r)
         self.assertTrue(got.startswith(af.tiny_png() * 2))
         self.assertNotIn("SECRET-TOKEN", "\n".join(logs.output))
@@ -200,8 +224,12 @@ class AlertFfmpegCommandTests(unittest.IsolatedAsyncioTestCase):
         i = args.index(pipe)
         self.assertEqual(args[i - 1], "-i")
         opts = args[:i]
-        for opt in ("-use_wallclock_as_timestamps", "-analyzeduration", "image2pipe", "png"):
+        for opt in ("-analyzeduration", "image2pipe", "png"):
             self.assertIn(opt, opts)
+        # #29 : la couche d'alertes n'est pas datée à l'arrivée ni mise en file.
+        last = opts[max(j for j, a in enumerate(opts[:-1]) if a == "-i") + 1:]
+        self.assertNotIn("-use_wallclock_as_timestamps", last)
+        self.assertNotIn("-thread_queue_size", last)
         graph = args[args.index("-filter_complex") + 1]
         self.assertIn("scale=w=iw:h=ih:eval=frame", graph)
         self.assertIn("overlay@bcalert=0:0:eof_action=pass:format=yuv420", graph)

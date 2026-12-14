@@ -9,9 +9,9 @@ pose sur l'image du live. Le joueur ne voit rien à l'écran ; aucune capture
 PipeWire n'est utilisée.
 
 Coût : la page ne produit des images que lorsqu'elle change (une alerte qui
-s'anime). ffmpeg reçoit pourtant un flux régulier, sinon il attendrait la
-couche des alertes avant chaque image du jeu : FrameClock renvoie la dernière
-image au rythme fixé. Dès que la page redevient entièrement transparente
+s'anime). ffmpeg a pourtant besoin d'une image d'alertes pour chaque instant du
+live, sinon il attend et bloque tout le reste : FrameFeeder lui donne la
+dernière image chaque fois qu'il en demande une. Dès que la page redevient entièrement transparente
 (fin de l'alerte), cette image est remplacée par un PNG de 2×2 pixels : au
 repos, ffmpeg ne décode et ne mélange presque plus rien (mesuré : +2 % de
 temps CPU pour ffmpeg, contre +50 % avec une image plein écran).
@@ -21,11 +21,12 @@ dans le son du jeu capté par le live (et le joueur l'entend aussi).
 """
 import asyncio
 import base64
+import fcntl
 import json
 import os
+import select
 import struct
 import threading
-import time
 import zlib
 from urllib.parse import urlparse
 
@@ -47,13 +48,26 @@ def transparent_png(w, h):
             + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b""))
 
 
+# ffmpeg lit ce tube par blocs de 4096 octets (image2pipe) : une image plus
+# petite n'est vue qu'une fois le bloc plein (#29 : 60 images de 68 octets).
+READ_BLOCK = 4096
 TINY = None
+
+
+def pad_png(png, size=READ_BLOCK):
+    """Complète un PNG jusqu'à `size` octets avec un bloc de texte, ignoré au décodage."""
+    need = size - len(png) - 12
+    if need < 2:
+        return png
+    body = b"tEXt" + b"p\x00" + b" " * (need - 2)
+    chunk = struct.pack(">I", need) + body + struct.pack(">I", zlib.crc32(body) & 0xFFFFFFFF)
+    return png[:-12] + chunk + png[-12:]           # avant IEND
 
 
 def tiny_png():
     global TINY
     if TINY is None:
-        TINY = transparent_png(2, 2)
+        TINY = pad_png(transparent_png(2, 2))
     return TINY
 
 
@@ -115,16 +129,20 @@ def view_size(cap_w, cap_h, width=1920):
     return width, max(2, round(width * cap_h / cap_w))
 
 
-class FrameClock:
-    """Écrit la dernière image dans le tube de ffmpeg à cadence fixe.
+class FrameFeeder:
+    """Donne à ffmpeg la dernière image des alertes chaque fois qu'il en lit une.
 
-    ffmpeg date ces images à leur arrivée (-use_wallclock_as_timestamps) : un
-    tic manqué (système chargé, tube plein) est simplement sauté, sans rafale
-    de rattrapage ni décalage de la suite. Tourne dans un thread : la boucle
+    #29 : pas de cadence ici. Ces images étaient envoyées 30 fois par seconde et
+    datées à leur arrivée ; la couche partait après la webcam et gardait ce
+    retard, donc ffmpeg attendait les alertes, bloquait le jeu et jetait les
+    images de la webcam (mesuré : 1 image/s au lieu de 15 à l'aperçu). Datées
+    par leur rang et disponibles dès que ffmpeg les demande, elles ne le font
+    jamais attendre. Le tube est réduit au minimum pour qu'une alerte n'attende
+    pas derrière des images déjà en file. Tourne dans un thread : la boucle
     asyncio du plugin peut être occupée sans que le live attende."""
 
-    def __init__(self, fd, fps, first_frame):
-        self.fd, self.fps = fd, max(1, int(fps))
+    def __init__(self, fd, first_frame):
+        self.fd = fd
         self.frame = first_frame
         self.sent = 0
         self._stop = threading.Event()
@@ -134,17 +152,21 @@ class FrameClock:
         self._t.start()
 
     def _run(self):
-        step = 1 / self.fps
-        nxt = time.monotonic()
         try:
+            os.set_blocking(self.fd, False)        # stop() n'attend pas une lecture
+            try:
+                fcntl.fcntl(self.fd, getattr(fcntl, "F_SETPIPE_SZ", 1031), READ_BLOCK)
+            except OSError:
+                pass
             while not self._stop.is_set():
-                os.write(self.fd, self.frame)
+                left = memoryview(self.frame)
+                while left and not self._stop.is_set():
+                    if select.select([], [self.fd], [], 0.2)[1]:
+                        try:
+                            left = left[os.write(self.fd, left):]
+                        except BlockingIOError:
+                            pass
                 self.sent += 1
-                nxt += step
-                now = time.monotonic()
-                if nxt < now:                      # en retard : on saute ce tic
-                    nxt = now
-                self._stop.wait(nxt - now)
         except OSError:
             pass                                   # ffmpeg arrêté : tube fermé
         finally:
@@ -222,13 +244,13 @@ class AlertFeed:
         self.url, self.log = url, logger
         self.cap_w, self.cap_h = cap_size
         self.fps = max(1, min(30, int(fps)))
-        self.clock = None
+        self.feeder = None
         self._task = None
         self.frames = 0
 
     def start(self, fd):
-        self.clock = FrameClock(fd, self.fps, tiny_png())
-        self.clock.start()
+        self.feeder = FrameFeeder(fd, tiny_png())
+        self.feeder.start()
         self._task = asyncio.ensure_future(self._run())
 
     async def _targets(self, session):
@@ -295,7 +317,7 @@ class AlertFeed:
                     if not checked and last is not None:
                         checked = True
                         if png_is_transparent(last):
-                            self.clock.frame = tiny_png()
+                            self.feeder.frame = tiny_png()
                     continue
                 if ev is None:
                     self.log.warning("[alertes] page fermée : la dernière image reste")
@@ -308,7 +330,7 @@ class AlertFeed:
                 p = ev.get("params") or {}
                 try:
                     last = base64.b64decode(p.get("data") or "")
-                    self.clock.frame = last
+                    self.feeder.frame = last
                     self.frames += 1
                     checked = False
                 finally:
@@ -345,8 +367,8 @@ class AlertFeed:
             except BaseException:
                 pass
             self._task = None
-        if self.clock is not None:
-            self.clock.stop()
-            self.clock = None
+        if self.feeder is not None:
+            self.feeder.stop()
+            self.feeder = None
         if self.frames:
             self.log.info(f"[alertes] arrêt ({self.frames} images reçues de la page)")

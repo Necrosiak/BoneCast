@@ -2769,12 +2769,12 @@ class Plugin:
         if alerts_on:
             al_rfd, al_wfd = os.pipe()
             al_idx = nxt; nxt += 1
-            # Datées à leur arrivée : une image sautée ne décale jamais la suite.
+            # Datées par leur rang (#29) : ffmpeg en lit autant qu'il lui en faut
+            # et n'attend jamais cette couche (voir FrameFeeder). Pas de file
+            # d'entrée agrandie : une alerte attendrait derrière la file.
             # Pas d'analyse de l'entrée : sinon ffmpeg lit plusieurs secondes
-            # d'alertes avant de démarrer, bloque la capture pendant ce temps
-            # et garde ensuite les alertes en retard sur le jeu (mesuré).
-            args += [*tq, "-use_wallclock_as_timestamps", "1",
-                     "-probesize", "2048", "-analyzeduration", "0", "-reinit_filter", "0",
+            # d'alertes avant de démarrer et bloque la capture pendant ce temps.
+            args += ["-probesize", "2048", "-analyzeduration", "0", "-reinit_filter", "0",
                      "-f", "image2pipe", "-c:v", "png",
                      "-framerate", str(al_fps), "-i", f"pipe:{al_rfd}"]
         cam_graph = None
