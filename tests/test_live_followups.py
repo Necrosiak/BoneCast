@@ -128,6 +128,84 @@ class OverlayFollowTests(unittest.TestCase):
         Plugin._overlay_platform = None
 
 
+class OverlayAnyLiveTests(unittest.TestCase):
+    """#32: "Only while live" works for any live, including custom RTMP."""
+
+    def setUp(self):
+        Plugin._overlay_auto = False
+        Plugin._record_only = False
+        Plugin._stream_proc = FakeProc()
+
+    def tearDown(self):
+        Plugin._overlay_auto = False
+        Plugin._record_only = False
+        Plugin._stream_proc = None
+        Plugin._stream_platform = None
+        Plugin._overlay_proc = None
+        Plugin._overlay_platform = None
+
+    def follow(self, live, twitch, youtube, results=None, during=None):
+        calls, stop = [], mock.AsyncMock()
+        Plugin._stream_platform = live
+
+        async def start(chat):
+            calls.append(chat)
+            if during:
+                during()
+            return (results or {}).get(chat, {"ok": True})
+
+        cfg = {"overlay": {"withLive": twitch}, "youtube": {"overlay": {"withLive": youtube}}}
+        with mock.patch.object(Plugin, "start_overlay", start), \
+             mock.patch.object(Plugin, "stop_overlay", stop), \
+             mock.patch.object(Plugin, "_load_cfg", return_value=cfg):
+            asyncio.run(Plugin._overlay_follow_live(live))
+        return calls, stop
+
+    def test_rtmp_live_opens_the_twitch_chat(self):
+        self.assertEqual(self.follow("custom", True, False)[0], ["twitch"])
+        self.assertTrue(Plugin._overlay_auto)
+
+    def test_rtmp_live_opens_the_youtube_chat_if_only_that_one_is_on(self):
+        self.assertEqual(self.follow("custom", False, True)[0], ["youtube"])
+
+    def test_the_chat_of_the_live_comes_first(self):
+        self.assertEqual(self.follow("youtube", True, True)[0], ["youtube"])
+        self.assertEqual(self.follow("twitch", True, True)[0], ["twitch"])
+
+    def test_the_other_chat_opens_when_the_first_has_no_channel(self):
+        no = {"ok": False, "error": "no_channel"}
+        self.assertEqual(self.follow("custom", True, True, {"twitch": no})[0], ["twitch", "youtube"])
+        self.assertTrue(Plugin._overlay_auto)
+
+    def test_a_chat_closed_while_opening_does_not_open_the_other(self):
+        closed = {"ok": False, "error": "overlay_stopped"}
+        self.assertEqual(self.follow("custom", True, True, {"twitch": closed})[0], ["twitch"])
+        self.assertFalse(Plugin._overlay_auto)
+
+    def test_nothing_opens_with_the_option_off(self):
+        self.assertEqual(self.follow("custom", False, False)[0], [])
+        self.assertFalse(Plugin._overlay_auto)
+
+    def test_a_live_that_ends_while_the_chat_opens_closes_it(self):
+        def ends():
+            Plugin._stream_proc = None
+        _, stop = self.follow("custom", True, False, during=ends)
+        stop.assert_awaited_once()
+        self.assertFalse(Plugin._overlay_auto)
+
+    def test_a_recording_is_not_a_live(self):
+        Plugin._stream_platform = "custom"
+        Plugin._record_only = True
+        self.assertIsNone(Plugin._live_platform())
+
+    def test_turning_the_option_on_during_an_rtmp_live_opens_the_chat(self):
+        Plugin._stream_platform = "custom"
+        follow = mock.AsyncMock()
+        with mock.patch.object(Plugin, "_overlay_follow_live", follow):
+            asyncio.run(Plugin._overlay_apply_with_live("twitch", True))
+        follow.assert_awaited_once_with("custom")
+
+
 class RtmpsTests(unittest.TestCase):
     def test_known_services_are_encrypted(self):
         sec = Plugin._secure_ingest

@@ -3394,20 +3394,35 @@ class Plugin:
 
     @classmethod
     def _live_platform(cls):
+        """Plateforme du live en cours (« custom » = RTMP) ; None hors live et
+        pendant un simple enregistrement."""
         p = cls._stream_proc
-        if p is not None and p.returncode is None and cls._stream_platform in ("twitch", "youtube"):
+        if p is not None and p.returncode is None and not cls._record_only \
+                and cls._stream_platform in ("twitch", "youtube", "custom"):
             return cls._stream_platform
         return None
+
+    @classmethod
+    def _live_chats(cls, platform):
+        """#32 : chats que ce live peut ouvrir, dans l'ordre. Celui du live
+        d'abord, puis l'autre : un live RTMP (restream.io…) ou YouTube peut
+        servir aussi à suivre le chat Twitch."""
+        cfg = cls._load_cfg()
+        order = ("youtube", "twitch") if platform == "youtube" else ("twitch", "youtube")
+        return [p for p in order
+                if (cls._overlay_holder(cfg, p).get("overlay") or {}).get("withLive")]
 
     @classmethod
     async def _overlay_apply_with_live(cls, platform, on):
         """#13 : option activée = c'est le live qui pilote le chat. Hors live,
         il se ferme tout de suite ; pendant un live, il s'ouvre."""
         if not on:
-            cls._overlay_auto = False
+            if cls._overlay_platform in (platform, None):
+                cls._overlay_auto = False
             return
-        if cls._live_platform() == platform:
-            await cls._overlay_follow_live(platform)
+        live = cls._live_platform()
+        if live:
+            await cls._overlay_follow_live(live)
         elif cls._overlay_proc is not None and cls._overlay_platform == platform:
             await cls.stop_overlay()
             logger.info("[overlay] « seulement pendant le live » : fermé hors live")
@@ -3415,19 +3430,26 @@ class Plugin:
     @classmethod
     async def _overlay_follow_live(cls, platform):
         """#9/#13 : option « seulement pendant le live » = le chat s'ouvre au
-        démarrage du live et se ferme à l'arrêt, même s'il était déjà ouvert."""
-        if platform not in ("twitch", "youtube"):
+        démarrage du live et se ferme à l'arrêt, même s'il était déjà ouvert.
+        #32 : pour tous les lives, RTMP compris."""
+        if platform not in ("twitch", "youtube", "custom"):
             return
+        was_live = cls._live_platform() is not None
         try:
-            cfg = cls._load_cfg()
-            ov = {**cls._OVERLAY_DEFAULTS,
-                  **(cls._overlay_holder(cfg, platform).get("overlay") or {})}
-            if not ov.get("withLive"):
-                return
-            r = await cls.start_overlay(platform)
-            if r.get("ok"):
+            for chat in cls._live_chats(platform):
+                r = await cls.start_overlay(chat)
+                if r.get("error") == "overlay_stopped":
+                    return                     # fermé pendant l'ouverture : ne pas ouvrir l'autre
+                if not r.get("ok"):
+                    continue                   # pas de chaîne réglée, l'autre chat est ouvert…
+                if was_live and cls._live_platform() is None:
+                    # Live arrêté pendant l'ouverture : l'arrêt n'a rien trouvé à fermer.
+                    await cls.stop_overlay()
+                    logger.info("[overlay] live déjà terminé : chat refermé")
+                    return
                 cls._overlay_auto = True
-                logger.info(f"[overlay] piloté par le live ({platform})")
+                logger.info(f"[overlay] {chat} piloté par le live ({platform})")
+                return
         except Exception as e:
             logger.warning(f"[overlay] suivre le live : {e!r}")
 
