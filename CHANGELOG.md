@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.9.8 — 2026-12-14
+
+### Fixes
+
+- **Choppy webcam during a live with stream alerts on.** While no alert is showing, the alerts layer sent FFmpeg very small pictures, and FFmpeg only reads that input in blocks of 4096 bytes: it had to wait 1 to 2 seconds for each block to fill up, holding the game picture and the webcam with it. The layer also started later than the webcam and kept that delay. FFmpeg now takes an alert picture whenever it needs one and never waits for it. Recordings have no alerts layer, which is why they were smooth ([#29](https://github.com/Necrosiak/BoneCast/issues/29)).
+- **Alerts show up sooner.** The alert picture now appears about 0.7 seconds after the game picture instead of 2.5, so it is closer to its sound.
+
+Validation: on a test bench with a real camera, real audio and a 720p picture, the webcam preview (limited to about 15 pictures per second) went from 0.8 to 15.9 with alerts on, three runs out of three, with FFmpeg 9.1. The longest wait for the game picture went from 1.3–2 seconds to 0.1. A 1080p animated alert did not slow it down. The original problem was also reproduced on a BC-250 with FFmpeg 9.0.2. All Python tests (121), type check and build pass. Not yet tested on a real live.
+
 ## 0.9.7 — 2026-12-12
 
 ### Fixes
