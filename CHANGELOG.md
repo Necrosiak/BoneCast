@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.9.9 — 2026-12-14
+
+### Improvements
+
+- **"Only while live" now works for any live, including custom RTMP.** The chat overlay used to open by itself only when the live went to the same platform as the chat. It now also opens during a custom RTMP live, for example through restream.io, and during a YouTube live if only the Twitch chat has the option on, and the other way round. If both chats have it on, the one matching the live opens; for custom RTMP it is Twitch, or YouTube if no Twitch channel is set. A recording without a live doesn't open the chat ([#32](https://github.com/Necrosiak/BoneCast/issues/32)).
+
+### Fixes
+
+- **Chat left open after a very short live.** If the live ended while the chat overlay was still opening, the overlay stayed on screen. It now closes.
+
+Validation: nine new tests cover custom RTMP, the order of the two chats, recordings and a live that ends while the chat opens. All Python tests (130), type check and build pass. It loads on a BC-250. Not yet tested on a real RTMP live.
+
 ## 0.9.8 — 2026-12-14
 
 ### Fixes
