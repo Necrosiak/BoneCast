@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.9.10 — 2026-12-15
+
+### Fixes
+
+- **Lives that stopped right after starting, on Bazzite and other Fedora-based systems.** FFmpeg there talks to Twitch and YouTube through a library, librtmp, that can't complete an encrypted connection with TLS 1.3: the live ended in less than a second with "handshake failed" in the log. BoneCast now detects this FFmpeg and makes it use TLS 1.2. The connection stays encrypted, and other FFmpeg builds are not changed.
+- **Expired Twitch session.** When Twitch refuses to renew your login, the Live tab now says so and opens the login settings, instead of failing without a word. BoneCast also renews the session only once at a time, so two requests can no longer cancel each other.
+
+### Improvements
+
+- **New menu**, based on numeraltrace's layout ([#32](https://github.com/Necrosiak/BoneCast/issues/32)):
+  - a status card at the top shows whether you are live, on which service, the stream health, the microphone and the webcam;
+  - three tabs, Stream, Output and Config, with Live, Chat and Watch inside Stream;
+  - one drop-down picks Twitch, YouTube or RTMP, and stays locked during a live or a recording;
+  - the stream health can be hidden, and the settings of the chosen service are folded until you need them.
+- **New look for the whole plugin.** Every section is a rounded card with its icon, drop-downs use the full width so their value is no longer cut, and descriptions are easier to read.
+
+Validation: on a BC-250 with Bazzite (FFmpeg 9.0.2, librtmp 2.6), one real Twitch live and one real YouTube live of about 30 seconds each, at 30 frames per second with no dropped frames; the same lives failed before the fix. All Python tests (138), interface tests, type check and build pass. Not yet tested: a long live, and every new control with a controller.
+
 ## 0.9.9 — 2026-12-14
 
 ### Improvements
