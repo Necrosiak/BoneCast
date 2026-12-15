@@ -16,7 +16,7 @@
   - the stream health can be hidden, and the settings of the chosen service are folded until you need them.
 - **New look for the whole plugin.** Every section is a rounded card with its icon, drop-downs use the full width so their value is no longer cut, and descriptions are easier to read.
 
-Validation: on a BC-250 with Bazzite (FFmpeg 9.0.2, librtmp 2.6), one real Twitch live and one real YouTube live of about 30 seconds each, at 30 frames per second with no dropped frames; the same lives failed before the fix. All Python tests (138), interface tests, type check and build pass. Not yet tested: a long live, and every new control with a controller.
+Validation: on a BC-250 with Bazzite (FFmpeg 9.0.2, librtmp 2.6), one real Twitch live and one real YouTube live of about 30 seconds each, at 30 frames per second with no dropped frames. Before the fix, the Twitch live failed twice, and a test connection to YouTube failed the same way. All Python tests (138), interface tests, type check and build pass. Not yet tested: a long live, and every new control with a controller.
 
 ## 0.9.9 — 2026-12-14
 
