@@ -339,6 +339,7 @@ class Plugin:
             "steamcord_overlay": cls._steamcord_overlay_running(),
             "logged_in": bool(oauth.get("access_token")),
             "login": oauth.get("login", ""),
+            "session_expired": bool(oauth.get("expired")),
             "key_set": bool(cfg.get("key")),
             "title": cfg.get("title", ""),
             "game_name": cfg.get("game_name", ""),
@@ -465,6 +466,37 @@ class Plugin:
         logger.info(f"[stream] RTMPS (connexion chiffrée) = {'dispo' if ok else 'ABSENT'}")
         return ok
 
+    _librtmp = None
+
+    @classmethod
+    async def _stream_env(cls, ingest):
+        """Environnement du ffmpeg du live. Sur Fedora/Bazzite, ffmpeg parle RTMP
+        avec librtmp, qui prend le premier message de TLS 1.3 pour une coupure :
+        « handshake failed » et aucun live, ni Twitch ni YouTube (mesuré avec
+        librtmp 2.6). On limite alors ce seul processus à TLS 1.2 : la connexion
+        reste chiffrée."""
+        env = dict(bcenv.user_env())
+        if not (ingest or "").lower().startswith("rtmps://"):
+            return env
+        if cls._librtmp is None:
+            from asyncio import create_subprocess_exec, wait_for
+            from subprocess import PIPE, DEVNULL
+            try:
+                p = await create_subprocess_exec("ffmpeg", "-hide_banner", "-buildconf",
+                                                 stdout=PIPE, stderr=DEVNULL, env=env)
+                out, _ = await wait_for(p.communicate(), timeout=10)
+                cls._librtmp = b"--enable-librtmp" in out
+                logger.info(f"[stream] RTMP par librtmp = {'oui (TLS 1.2)' if cls._librtmp else 'non'}")
+            except Exception as e:
+                logger.warning(f"[stream] ffmpeg -buildconf : {e!r}")
+        if cls._librtmp:
+            for base in (Path(DECKY_PLUGIN_DIR), Path(DECKY_PLUGIN_DIR) / "defaults"):
+                conf = base / "twitch_overlay" / "gnutls-tls12.conf"
+                if conf.is_file():
+                    env["GNUTLS_SYSTEM_PRIORITY_FILE"] = str(conf)
+                    break
+        return env
+
     @staticmethod
     def _rtmp_target(ingest, key):
         """Adresse finale : serveur + « / » + clé (la clé peut être vide quand le
@@ -498,6 +530,7 @@ class Plugin:
     async def _store_tokens(cls, tok):
         cfg = cls._load_cfg()
         oauth = cfg.get("oauth") or {}
+        oauth.pop("expired", None)
         oauth["access_token"] = tok["access_token"]
         if tok.get("refresh_token"):
             oauth["refresh_token"] = tok["refresh_token"]
@@ -590,17 +623,44 @@ class Plugin:
             return None
         if time() < oauth.get("expires_at", 0) - 60:
             return at
-        rt = oauth.get("refresh_token")
-        if not rt:
+        # Un seul renouvellement à la fois : un jeton de renouvellement Twitch peut
+        # ne servir qu'une fois, un second appel simultané perdrait la session.
+        if cls._tw_refresh_lock is None:
+            cls._tw_refresh_lock = Lock()
+        async with cls._tw_refresh_lock:
+            oauth = cls._load_cfg().get("oauth") or {}
+            if time() < oauth.get("expires_at", 0) - 60:
+                return oauth.get("access_token")     # renouvelé pendant l'attente
+            rt = oauth.get("refresh_token")
+            if not rt or oauth.get("expired"):
+                return None
+            st, body = await cls._http(
+                "POST", "https://id.twitch.tv/oauth2/token",
+                data={"client_id": cls._TWITCH_CLIENT_ID,
+                      "grant_type": "refresh_token", "refresh_token": rt})
+            if st == 200 and body.get("access_token"):
+                await cls._store_tokens(body)
+                return body["access_token"]
+            logger.warning(f"[twitch] renouvellement refusé : http {st}")
+            if st in (400, 401):
+                # Refus définitif (pas une panne réseau) : le menu propose de se
+                # reconnecter. La clé de stream, elle, reste enregistrée.
+                cfg = cls._load_cfg()
+                if (cfg.get("oauth") or {}).get("refresh_token") == rt:
+                    cfg["oauth"]["expired"] = True
+                    cls._save_cfg(cfg)
             return None
-        st, body = await cls._http(
-            "POST", "https://id.twitch.tv/oauth2/token",
-            data={"client_id": cls._TWITCH_CLIENT_ID,
-                  "grant_type": "refresh_token", "refresh_token": rt})
-        if st == 200 and body.get("access_token"):
-            await cls._store_tokens(body)
-            return body["access_token"]
-        return None
+
+    _tw_refresh_lock = None
+
+    @classmethod
+    async def twitch_session(cls):
+        """État de la session Twitch, demandé à l'ouverture de l'onglet Live."""
+        try:
+            await cls._bearer()
+        except Exception as e:                       # hors ligne : on ne conclut rien
+            logger.warning(f"[twitch] session : {e!r}")
+        return {"expired": bool((cls._load_cfg().get("oauth") or {}).get("expired"))}
 
     @classmethod
     async def _api(cls, method, path, *, params=None, json_body=None):
@@ -2906,13 +2966,14 @@ class Plugin:
                     f"timing={'steady' if steady else 'wallclock'} "
                     f"alertes={'oui' if alerts_on else 'non'} "
                     f"record={cls._record_path or '-'} record_only={record_only}")
+        stream_env = await cls._stream_env(None if record_only else ingest)
         rfd, wfd = os.pipe()
         try:
             # ffmpeg d'abord (il lit le bout de lecture), puis le feeder qui
             # écrit dans l'autre bout ; le parent ferme ses deux copies ensuite,
             # sinon ffmpeg ne verrait jamais la fin du flux.
             cls._stream_proc = await create_subprocess_exec(
-                *args, stdin=rfd, stdout=PIPE, stderr=PIPE, env=bcenv.user_env(),
+                *args, stdin=rfd, stdout=PIPE, stderr=PIPE, env=stream_env,
                 pass_fds=(al_rfd,) if al_rfd is not None else ())
             if al_rfd is not None:
                 os.close(al_rfd); al_rfd = None

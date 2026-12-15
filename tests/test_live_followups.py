@@ -235,6 +235,32 @@ class RtmpsTests(unittest.TestCase):
         Plugin._rtmps_ok = None
 
 
+class LibrtmpTlsTests(unittest.TestCase):
+    """Fedora's FFmpeg uses librtmp, whose TLS 1.3 handshake always fails."""
+    def setUp(self):
+        Plugin._librtmp = None
+        self.addCleanup(setattr, Plugin, "_librtmp", None)
+
+    def env(self, ingest, conf=b""):
+        proc = mock.Mock(communicate=mock.AsyncMock(return_value=(conf, b"")))
+        self.run_ = mock.AsyncMock(return_value=proc)
+        with mock.patch("asyncio.create_subprocess_exec", self.run_):
+            return asyncio.run(Plugin._stream_env(ingest)).get("GNUTLS_SYSTEM_PRIORITY_FILE")
+
+    def test_librtmp_is_limited_to_tls12_with_a_file_that_is_shipped(self):
+        path = self.env("rtmps://server:443/app", b"  --enable-librtmp\n")
+        with open(path, encoding="utf-8") as f:
+            self.assertIn("disabled-version = tls1.3", f.read())
+
+    def test_other_ffmpeg_builds_keep_tls13(self):
+        self.assertIsNone(self.env("rtmps://server:443/app", b"  --enable-openssl\n"))
+
+    def test_plain_rtmp_and_recordings_are_left_alone(self):
+        for ingest in ("rtmp://server/app", None):
+            self.assertIsNone(self.env(ingest, b"--enable-librtmp"))
+            self.run_.assert_not_called()
+
+
 class FfmpegInputTests(unittest.TestCase):
     def tearDown(self):
         Plugin._input_queue_ok = None
