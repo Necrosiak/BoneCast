@@ -2,8 +2,8 @@
 const assert = require("node:assert/strict"), fs = require("fs"), vm = require("vm"), ts = require("typescript");
 const source = fs.readFileSync("src/components/FocusSafeDropdown.tsx", "utf8");
 const createElement = (type, props, ...children) => ({ type, props: { ...props, children } });
-const React = { createElement, useRef: v => ({ current: v }), useEffect: () => {} };
-const ui = { DropdownItem: "DropdownItem" };
+const React = { createElement, useRef: v => ({ current: v }), useEffect: () => {}, useState: v => [v, () => {}], forwardRef: f => f };
+const ui = { Dropdown: "Dropdown", DialogButton: "DialogButton" };
 const ctx = { exports: {}, window: {}, React, require: n => n === "react" ? React : ui };
 vm.runInNewContext(ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.React } }).outputText, ctx);
 const { FocusSafeDropdown, takeNavFocus } = ctx.exports;
@@ -12,7 +12,15 @@ const { FocusSafeDropdown, takeNavFocus } = ctx.exports;
 const tree = FocusSafeDropdown({ label: "Noise reduction", rgOptions: [], selectedOption: "off" });
 assert.equal(tree.type, "div");
 assert.equal(tree.props["data-bc-dropdown"], "Noise reduction");
-assert.equal(tree.props.children[0].type, "DropdownItem");
+const list = tree.props.children.find(c => c?.type === "Dropdown");
+assert.ok(list, "Steam's own drop-down keeps handling the menu");
+// Steam needs the button's element to place its menu, and its click handler.
+const open = () => {}, anchor = () => {};
+const button = list.props.renderButton({ onClick: open, role: "combobox", children: "720p" }, anchor);
+assert.equal(button.type, "DialogButton");
+assert.equal(button.props.ref, anchor);
+assert.equal(button.props.onClick, open);
+assert.equal(button.props.role, "combobox");
 
 // The focus goes through Steam's navigation tree: the button's node takes it.
 const btn = { tag: "button" }, other = { tag: "toggle" };

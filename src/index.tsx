@@ -5,11 +5,6 @@ import { useEffect, useRef, useState } from "react";
 import { FocusSafeDropdown as DropdownItem, disposeDropdownFocus } from "./components/FocusSafeDropdown";
 import {
   staticClasses,
-  PanelSection,
-  PanelSectionRow,
-  TextField,
-  ToggleField,
-  SliderField,
   DialogButton,
   Focusable,
   Router,
@@ -21,12 +16,16 @@ import {
 import { definePlugin, call, routerHook } from "@decky/api";
 import { FaTwitch, FaYoutube } from "react-icons/fa";
 import {
-  BoneCastIcon, IcBroadcast, IcChat, IcController, IcFilm, IcGear, IcGithub, IcKey, IcSliders,
+  BoneCastIcon, IcBroadcast, IcChat, IcController, IcFilm, IcGear, IcGithub, IcHealth, IcKey, IcSliders,
+  IcPause, IcPlay, IcRecord, IcStop, IcCam, IcInfo, IcPeople, IcSound, IcTv, IcUpdate,
   IcLogout, IcMic, IcMicMute, IcRefresh, IcSave, IcSend,
 } from "./components/Icons";
+import { CARD, Fold, Kit, PanelSection, PanelSectionRow, Plain, SliderField, TextField, ToggleField } from "./components/Kit";
+import { StatusCard } from "./components/StatusCard";
 import { focusHalo, ActionCard, TWITCH, YOUTUBE, CUSTOM, DANGER } from "./components/Styled";
 import { t, currentLocale } from "./i18n";
 import { deferredView } from "./deferredView";
+import { HEALTH_COLORS, activePlatform, healthLevel, statusCells } from "./liveStatus";
 import { ExpandedFrame, ExpandedSection } from "./ExpandedFrame";
 import { menuEntryEnabled, patchMenu, setMenuEntryEnabled } from "./menuEntry";
 import { clearClickableNotifications, notifyClickable } from "./clickableNotify";
@@ -37,48 +36,27 @@ const EyeIcon = () => <svg viewBox="0 0 24 24" width="13" height="13" fill="none
   stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"
   aria-hidden="true"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z" /><circle cx="12" cy="12" r="2.5" /></svg>;
 
-// Onglets : même habillage que Steamcord (#43 là-bas : des boutons alignés ne
-// disaient pas qu'ils étaient exclusifs). Coins arrondis en haut seulement,
-// actif SOULIGNÉ d'un trait d'accent qui rejoint la règle sous la rangée,
-// inactifs éteints. Le soulignement est un boxShadow interne : on le compose à
-// la main avec l'anneau de focus au lieu de laisser focusHalo l'écraser. Texte
-// blanc forcé, sinon le focus natif du DialogButton peint un fond clair dessous.
-const TabBtn = ({ active, focused, onClick, onFocus, onBlur, children, color = TWITCH }: any) => {
-  const shadow = [
-    active ? `inset 0 -3px 0 ${color}` : "",
-    focused ? `0 0 0 2px #fff, 0 0 8px 1px ${color}` : "",
-  ].filter(Boolean).join(", ") || "none";
-  return (
-    <B noFocusRing
-      onClick={onClick}
-      onFocus={onFocus} onBlur={onBlur}
-      onGamepadFocus={onFocus} onGamepadBlur={onBlur}
-      style={{
-        flex: "1 1 0", minWidth: 0, margin: 0, padding: "8px 0",
-        fontSize: 13, minHeight: 40, boxSizing: "border-box",
-        overflow: "visible", lineHeight: 1.2,
-        borderRadius: "6px 6px 0 0",
-        color: active || focused ? "#fff" : "rgba(255,255,255,0.62)",
-        background: focused ? color + "d9"
-          : active ? color + "47" : "rgba(255,255,255,0.04)",
-        fontWeight: active ? 700 : 400,
-        ...focusHalo(color, focused),
-        boxShadow: shadow,
-      }}
-    >
-      {children}
-    </B>
-  );
-};
-
-// Rangée d'onglets = UN arrêt de nav vertical (gauche/droite circule entre les
-// onglets), fermée par une règle que le soulignement de l'actif vient couper.
-const TabRow = ({ children }: any) => (
-  <Focusable flow-children="row"
+// Onglets (#32) : rangée principale = sélecteur dans une carte, actif plein ;
+// seconde rangée plus légère, pour qu'on voie laquelle dépend de l'autre.
+const TabBtn = ({ active, focused, sub, onClick, onFocus, onBlur, children }: any) => (
+  <B noFocusRing onClick={onClick} onFocus={onFocus} onBlur={onBlur} onGamepadFocus={onFocus} onGamepadBlur={onBlur}
     style={{
-      display: "flex", gap: 4, marginBottom: 6, width: "100%", boxSizing: "border-box",
-      borderBottom: "1px solid rgba(255,255,255,0.14)",
+      flex: "1 1 0", minWidth: 0, margin: 0, padding: sub ? "7px 2px" : "9px 2px", minHeight: 0, height: "auto",
+      boxSizing: "border-box", display: "flex", alignItems: "center", justifyContent: "center", gap: 5,
+      fontSize: sub ? 11.5 : 12, lineHeight: 1.2, whiteSpace: "nowrap", borderRadius: 9, fontWeight: active ? (sub ? 600 : 700) : 500,
+      color: active || focused ? "#fff" : "rgba(255,255,255,0.65)",
+      background: active ? (sub ? TWITCH + "40" : TWITCH) : "transparent",
+      ...focusHalo(TWITCH, focused, 1),
     }}>
+    {children}
+  </B>
+);
+
+// Rangée d'onglets = UN arrêt de nav vertical (gauche/droite circule entre les onglets).
+const TabRow = ({ sub, children }: any) => (
+  <Focusable flow-children="row"
+    style={{ display: "flex", gap: 3, marginTop: sub ? 6 : 10, width: "100%", boxSizing: "border-box",
+      ...(sub ? { padding: "0 3px" } : { ...CARD, padding: 3 }) }}>
     {children}
   </Focusable>
 );
@@ -106,9 +84,10 @@ function TitleEditor({ placeholder, color, onSave }: {
   );
 }
 
-// ── Onglet LIVE : login OAuth + titre + go live + BRB/clip/micro ─────────────
-function LiveSection() {
+// ── Réglages TWITCH : login OAuth + titre + clips ────────────────────────────
+function TwitchSection({ onChange }: { onChange: () => void }) {
   const [loggedIn, setLoggedIn] = useState(false);
+  const [expired, setExpired] = useState(false);       // session à refaire
   const [login, setLogin] = useState("");
   const [keySet, setKeySet] = useState(false);
   const [title, setTitle] = useState("");
@@ -125,6 +104,7 @@ function LiveSection() {
   const refresh = () =>
     call<[], any>("get_config").then((c: any) => {
       setLoggedIn(!!c?.logged_in); setLogin(c?.login || "");
+      setExpired(!!c?.session_expired);
       setKeySet(!!c?.key_set);
       if (typeof c?.title === "string") setTitle(c.title);
       if (typeof c?.game_name === "string") setGameName(c.game_name);
@@ -142,7 +122,7 @@ function LiveSection() {
         const r: any = await call("auth_poll");
         if (r?.status === "ok") {
           setAuthing(false); setAuthCode(""); setAuthMsg(t("auth_connected"));
-          refresh();
+          refresh(); onChange();
         } else if (["expired", "denied", "error"].includes(r?.status)) {
           setAuthing(false); setAuthCode("");
           setAuthMsg(r.status === "expired" ? t("auth_expired")
@@ -165,12 +145,12 @@ function LiveSection() {
     call<[string], any>("set_title", value)
       .then(() => { setTitle(value); refresh(); }).catch(() => {});
 
-  if (!loggedIn) {
+  if (!loggedIn || expired) {
     return (
-      <PanelSection title={t("twitch_title")}>
+      <>
         <PanelSectionRow>
           <div style={{ fontSize: 11, opacity: 0.75, color: "#fff", marginBottom: 4 }}>
-            {t("login_intro")}
+            {expired ? t("login_expired") : t("login_intro")}
           </div>
         </PanelSectionRow>
         <PanelSectionRow>
@@ -187,12 +167,12 @@ function LiveSection() {
           </PanelSectionRow>
         )}
         {authMsg && <PanelSectionRow><div style={{ fontSize: 11, color: "#fff" }}>{authMsg}</div></PanelSectionRow>}
-      </PanelSection>
+      </>
     );
   }
 
   return (
-    <PanelSection title={t("live_title")}>
+    <>
       <PanelSectionRow>
         <div style={{ fontSize: 13, color: TWITCH, fontWeight: 700 }}>
           <FaTwitch style={{ verticalAlign: "-0.125em" }} /> {login ? "@" + login : t("connected")}
@@ -257,14 +237,6 @@ function LiveSection() {
         </Focusable>
       </PanelSectionRow>
       {shortcutMsg && <PanelSectionRow><div style={{ fontSize: 11, color: "#fff" }}>{shortcutMsg}</div></PanelSectionRow>}
-      <StreamControls platform="twitch" color={TWITCH} ready={keySet} clip
-        beforeStart={async () => {
-          // Catégorie Twitch auto = jeu en cours (Steam OU raccourci non-Steam).
-          try {
-            const gn = (Router as any)?.MainRunningApp?.display_name;
-            if (gn) { setGameName(gn); await call<[string], any>("set_game", gn); }
-          } catch { /* pas de jeu détecté → on garde la catégorie précédente */ }
-        }} />
       {!keySet && (
         <PanelSectionRow>
           <div style={{ fontSize: 11, opacity: 0.6, color: "#fff" }}>
@@ -272,7 +244,7 @@ function LiveSection() {
           </div>
         </PanelSectionRow>
       )}
-    </PanelSection>
+    </>
   );
 }
 
@@ -284,8 +256,6 @@ function LiveSection() {
 // images/s, images perdues, charge de l'encodeur et son capté. Les chiffres
 // viennent de ffmpeg (-progress) et de PulseAudio, relevés par le backend ; ici
 // on les affiche, toutes les 2 s tant que le menu est ouvert, avec un voyant.
-const HEALTH_COLORS = { ok: "#4caf50", warn: "#ffb300", bad: "#f44336" } as const;
-type HealthLevel = keyof typeof HEALTH_COLORS;
 const ENC_NAMES: Record<string, string> = { vaapi: "VAAPI", nvenc: "NVENC", software: "x264" };
 const hNum = (v: any, d = 0) => (typeof v === "number" && isFinite(v) ? v.toFixed(d) : "–");
 
@@ -296,44 +266,71 @@ function fmtUptime(sec: number): string {
   return hh ? `${hh}:${two(mm)}:${two(ss)}` : `${mm}:${two(ss)}`;
 }
 
-// « Problème » = le live en souffre déjà ; « À vérifier » = à surveiller.
-function healthLevel(h: any): HealthLevel {
-  if (!h?.has_data) return "warn";
-  if (h.stale) return "bad";
-  const a = h.audio || {};
-  let bad = false, warn = false;
-  if (typeof h.speed === "number") {
-    if (h.speed < 0.9) bad = true;
-    else if (h.speed < 0.97) warn = true;
-  }
-  if (typeof h.drop_rate === "number") {
-    if (h.drop_rate > 1) bad = true;
-    else if (h.drop_rate > 0.1) warn = true;
-  }
-  if (a.game === false || (a.mic && a.mic.attached === false && !a.mic.muted)) warn = true;
-  const cpuTotal = typeof h.cpu === "number" ? h.cpu / (h.cpu_cores || 1) : null;
-  if ((cpuTotal != null && cpuTotal > 90) || (typeof h.gpu === "number" && h.gpu > 97)) warn = true;
-  return bad ? "bad" : warn ? "warn" : "ok";
+//
+// Un seul relevé pour tout le menu (cadre d'état, onglet Live, santé) : la santé
+// interroge PulseAudio, inutile de la demander deux fois.
+type Feed = { status: any; health: any; cam: any; levels: number[] };
+let feed: Feed = { status: null, health: null, cam: null, levels: [] };
+const feedSubs = new Set<(f: Feed) => void>();
+let feedTimer: ReturnType<typeof setInterval> | null = null;
+let feedBusy = false;
+async function pollFeed() {
+  if (feedBusy) return;
+  feedBusy = true;
+  try {
+    const status: any = await call<[], any>("get_stream_status");
+    const [health, cam] = await Promise.all([
+      status?.streaming ? call<[], any>("get_stream_health").catch(() => null) : null,
+      status?.streaming ? call<[], any>("get_webcam").catch(() => null) : null,
+    ]);
+    const db = health?.audio?.level_db;        // dernières crêtes du son du jeu (≈ 8 s)
+    const levels = typeof db === "number" ? [...feed.levels, db].slice(-4)
+      : health?.audio?.game !== true ? [] : feed.levels;
+    feed = { status, health, cam, levels };
+    feedSubs.forEach(fn => fn(feed));
+  } catch { /* prochain tour */ } finally { feedBusy = false; }
+}
+function useFeed(): Feed {
+  const [value, set] = useState(feed);
+  useEffect(() => {
+    feedSubs.add(set);
+    if (!feedTimer) { pollFeed(); feedTimer = setInterval(pollFeed, 2000); }
+    else set(feed);
+    return () => {
+      feedSubs.delete(set);
+      if (!feedSubs.size && feedTimer) { clearInterval(feedTimer); feedTimer = null; }
+    };
+  }, []);
+  return value;
+}
+
+// #32 : carte d'état en haut du menu, visible dans tous les onglets.
+function StatusBox() {
+  const { status, health, cam } = useFeed();
+  const [{ platform }] = useSelection();
+  const st = statusCells(status, health, cam);
+  const live = st.stream.key === "status_live", rec = st.stream.key === "status_recording";
+  const resuming = st.stream.key === "status_reconnecting";
+  const on = live ? status?.platform : resuming ? status?.resuming : null;
+  const short = (p: any) => p === "custom" ? "RTMP" : platformName(p);
+  const stats = health?.live ? [
+    fmtUptime(health.uptime),
+    typeof health.kbps === "number" ? `${Math.round(health.kbps).toLocaleString()} kb/s` : "",
+  ].filter(Boolean).join(" · ") : "";
+  return <StatusCard
+    mode={live ? "live" : rec ? "record" : resuming ? "reconnecting" : "offline"} platform={on}
+    title={t(live ? "status_on_air" : st.stream.key)}
+    detail={live ? [short(on), stats].filter(Boolean).join(" · ") : rec ? stats || t("health_waiting") : resuming ? short(on)
+      : short(isStreamPlatform(platform) ? platform : lastStreamPlatform())}
+    health={st.dot} healthText={live || rec ? t("health_" + st.dot) : ""}
+    mic={{ label: t("health_mic"), text: t(st.mic.key), level: st.mic.level }}
+    cam={{ label: t("sec_webcam"), text: t(st.cam.key), level: st.cam.level }} />;
 }
 
 function HealthPanel() {
-  const [h, setH] = useState<any>(null);
-  const levels = useRef<number[]>([]);       // dernières crêtes du son du jeu (≈ 8 s)
-  useEffect(() => {
-    let alive = true;
-    const poll = () => call<[], any>("get_stream_health").then((r) => {
-      if (!alive) return;
-      const db = r?.audio?.level_db;
-      if (typeof db === "number") levels.current = [...levels.current, db].slice(-4);
-      else if (r?.audio?.game !== true) levels.current = [];
-      setH(r);
-    }).catch(() => {});
-    poll();
-    const id = setInterval(poll, 2000);
-    return () => { alive = false; clearInterval(id); };
-  }, []);
+  const { health: h, levels } = useFeed();
   if (!h?.live) return null;
-  const lvl = levels.current.length ? Math.max(...levels.current) : null;
+  const lvl = levels.length ? Math.max(...levels) : null;
   const level = healthLevel(h);
   const color = HEALTH_COLORS[level];
   const row = (label: string, value: string, valueColor?: string) => (
@@ -370,7 +367,7 @@ function HealthPanel() {
   const dropped = `${hNum(h.drops)} (${hNum(h.drop_rate, 1)}/s) · ${hNum(h.dups)} ${t("health_dup")}`;
   return (
     <PanelSectionRow>
-      <div style={{ width: "100%", padding: "6px 8px", borderRadius: 6, background: "rgba(255,255,255,0.05)", borderLeft: `3px solid ${color}` }}>
+      <div style={{ width: "100%", boxSizing: "border-box", padding: "8px 10px", borderRadius: 8, background: "rgba(0,0,0,0.22)" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 12, fontWeight: 800, color: "#fff" }}>
           <span>{t("health_title")}</span>
           <span style={{ color }}>{"● " + t("health_" + level)}</span>
@@ -472,7 +469,7 @@ function StreamControls({ platform, color, ready, beforeStart, clip }: {
         if (r?.ok) { setLive(platform); setMicActive(stMic); setMicMuted(false); }
         else setMsg(errText(r));
       }
-    } finally { setBusy(false); }
+    } finally { setBusy(false); pollFeed(); }
   };
 
   // Enregistrement local SANS passer en live (mkv dans Vidéos/BoneCast).
@@ -483,7 +480,7 @@ function StreamControls({ platform, color, ready, beforeStart, clip }: {
       if (r?.ok) { setLive("record"); setMicActive(stMic); }
       else setMsg(r?.error === "busy" ? errText(r)
         : "⚠️ " + (r?.hint || r?.error || t("err_record_failed")));
-    } finally { setBusy(false); }
+    } finally { setBusy(false); pollFeed(); }
   };
 
   // BRB : écran pause à l'antenne (le live continue, micro auto-coupé).
@@ -492,7 +489,7 @@ function StreamControls({ platform, color, ready, beforeStart, clip }: {
     try {
       const r: any = await call(brb ? "brb_stop" : "brb_start");
       if (r?.ok) setBrb(!brb);
-    } finally { setBrbBusy(false); }
+    } finally { setBrbBusy(false); pollFeed(); }
   };
 
   // Clip des ~30 dernières secondes (Twitch seulement, ~15 s pour le publier).
@@ -514,6 +511,7 @@ function StreamControls({ platform, color, ready, beforeStart, clip }: {
     try {
       const r: any = await call<[boolean], any>("set_mic_mute", next);
       if (typeof r?.muted === "boolean") setMicMuted(r.muted);
+      pollFeed();
     } catch { setMicMuted(!next); }           // rollback si échec
   };
 
@@ -532,7 +530,7 @@ function StreamControls({ platform, color, ready, beforeStart, clip }: {
       <PanelSectionRow>
         <ActionCard color={mine ? DANGER : color} active big
           disabled={busy || (!mine && !ready)} onClick={toggleLive}>
-          {busy ? "…" : <><IcBroadcast /> {mine ? (recOnly ? t("stop_record") : t("stop_live")) : t("go_live")}</>}
+          {busy ? "…" : <>{mine ? <IcStop /> : <IcBroadcast />} {mine ? (recOnly ? t("stop_record") : t("stop_live")) : t("go_live")}</>}
         </ActionCard>
       </PanelSectionRow>
       {mine && resumeLeft > 0 && (
@@ -545,28 +543,22 @@ function StreamControls({ platform, color, ready, beforeStart, clip }: {
       {!live && (
         <PanelSectionRow>
           <ActionCard color={color} disabled={busy} onClick={startRecordOnly}>
-            {t("record_only_btn")}
+            <IcRecord /> {t("record_only_btn")}
           </ActionCard>
         </PanelSectionRow>
       )}
-      {mine && (
+      {mine && brb && (
         <PanelSectionRow>
-          <div style={{ fontSize: 12, fontWeight: 800, color: DANGER, textAlign: "center" }}>
-            {recOnly ? t("status_rec")
-             : brb ? t("status_brb")
-             : platform === "youtube" ? t("status_live_yt")
-             : platform === "custom" ? t("status_live_custom") : t("status_live")}
-          </div>
+          <div style={{ fontSize: 12, fontWeight: 800, color: DANGER, textAlign: "center" }}><IcPause /> {t("status_brb")}</div>
         </PanelSectionRow>
       )}
-      {mine && <HealthPanel />}
       {mine && (
         <PanelSectionRow>
           <Focusable flow-children="row" style={{ display: "flex", gap: 6, width: "100%" }}>
             <div style={{ flex: 1, minWidth: 0 }}>
               <ActionCard color={brb ? DANGER : color} active={brb}
                 disabled={brbBusy} onClick={toggleBrb}>
-                {brb ? t("brb_back") : t("brb_pause")}
+                {brb ? <><IcPlay /> {t("brb_back")}</> : <><IcPause /> {t("brb_pause")}</>}
               </ActionCard>
             </div>
             {clip && !recOnly && (
@@ -622,7 +614,7 @@ const streamCfg = (c: any, p: StreamPlatform) =>
 // ── Onglet RTMP PERSONNALISÉ : serveur + clé fournis par le service (#4) ─────
 // TikTok, Kick, Facebook… donnent une adresse de serveur et une clé de stream.
 // L'adresse est affichée ; la clé, jamais (seulement « enregistrée »).
-function CustomSection() {
+function CustomSection({ onChange }: { onChange: () => void }) {
   const [cu, setCu] = useState<any>({});
   const [urlInput, setUrlInput] = useState("");
   const [keyInput, setKeyInput] = useState("");
@@ -639,11 +631,10 @@ function CustomSection() {
     if (!r?.ok) setMsg(r?.error === "bad_url" ? t("err_bad_url")
       : r?.error === "bad_key" ? t("err_bad_key") : t("err_generic"));
     else setMsg(t("custom_saved"));
-    refresh();
+    refresh(); onChange();
   };
-  const ready = !!cu.url;
   return (
-    <PanelSection title={t("custom_title")}>
+    <>
       <PanelSectionRow>
         <div style={{ fontSize: 11, opacity: 0.75, color: "#fff" }}>
           <IcKey /> {t("custom_intro")}
@@ -684,13 +675,12 @@ function CustomSection() {
         <div style={{ fontSize: 10, opacity: 0.6, color: "#fff" }}>{t("custom_help")}</div>
       </PanelSectionRow>
       {msg && <PanelSectionRow><div style={{ fontSize: 11, color: "#fff" }}>{msg}</div></PanelSectionRow>}
-      <StreamControls platform="custom" color={CUSTOM} ready={ready} />
-    </PanelSection>
+    </>
   );
 }
 
 // ── Onglet YOUTUBE : connexion Google (ou clé manuelle) + titre + live ──────
-function YouTubeSection() {
+function YouTubeSection({ onChange }: { onChange: () => void }) {
   const [yt, setYt] = useState<any>({});
   const [keyInput, setKeyInput] = useState("");
   const [authing, setAuthing] = useState(false);
@@ -710,7 +700,7 @@ function YouTubeSection() {
       try {
         const r: any = await call("yt_auth_poll");
         if (r?.status === "ok") {
-          setAuthing(false); setAuthCode(""); setMsg(t("auth_connected")); refresh();
+          setAuthing(false); setAuthCode(""); setMsg(t("auth_connected")); refresh(); onChange();
         } else if (["expired", "denied", "error"].includes(r?.status)) {
           setAuthing(false); setAuthCode("");
           setMsg(r.status === "expired" ? t("auth_expired")
@@ -733,13 +723,12 @@ function YouTubeSection() {
     } finally { setAuthBusy(false); }
   };
   const save = (patch: any) =>
-    call<[any], any>("yt_set_settings", patch).then(() => refresh()).catch(() => {});
+    call<[any], any>("yt_set_settings", patch).then(() => { refresh(); onChange(); }).catch(() => {});
 
   const loggedIn = !!yt.logged_in;
-  const ready = loggedIn || !!yt.key_set;
 
   return (
-    <PanelSection title={t("yt_title")}>
+    <>
       {loggedIn ? (
         <PanelSectionRow>
           <div style={{ fontSize: 13, color: YOUTUBE, fontWeight: 700 }}>
@@ -825,13 +814,116 @@ function YouTubeSection() {
           </PanelSectionRow>
         </>
       )}
-      <StreamControls platform="youtube" color={YOUTUBE} ready={ready} />
       {msg && <PanelSectionRow><div style={{ fontSize: 11, color: "#fff" }}>{msg}</div></PanelSectionRow>}
-    </PanelSection>
+    </>
   );
 }
 
-// ── Onglet CHAT : overlay + écrire dans son chat ─────────────────────────────
+// ── Onglet LIVE (#32) : plateforme, boutons, santé, réglages repliés ─────────
+const HEALTH_SHOWN_KEY = "bonecast_health_shown";
+function LiveTab() {
+  const [{ platform }, pick] = useSelection();
+  const { status } = useFeed();
+  const [cfg, setCfg] = useState<any>(null);
+  const [open, setOpen] = useState(false);
+  const [showHealth, setShowHealth] = useState(() => {
+    try { return localStorage.getItem(HEALTH_SHOWN_KEY) !== "0"; } catch { return true; }
+  });
+  const refresh = () => call<[], any>("get_config").then((c: any) => setCfg(c || {})).catch(() => {});
+  useEffect(() => {
+    refresh();
+    call<[], any>("twitch_session").then((r: any) => { if (r?.expired) refresh(); }).catch(() => {});
+  }, []);
+
+  // Un live (ou sa reconnexion) tourne ailleurs : on montre SA plateforme, sinon
+  // la liste verrouillée resterait sur une autre et cacherait « Arrêter ».
+  const active = activePlatform(status);
+  useEffect(() => {
+    if (active && active !== "record" && active !== platform)
+      pick({ platform: active as StreamPlatform, tab: "live" });
+  }, [active, platform]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const ready = platform === "twitch" ? !!cfg?.key_set
+    : platform === "youtube" ? !!(cfg?.youtube?.logged_in || cfg?.youtube?.key_set)
+    : !!cfg?.custom?.url;
+  // Pas encore connecté : les réglages s'ouvrent seuls, pour qu'on voie quoi faire.
+  useEffect(() => { setOpen(!!cfg && !ready); }, [platform, !cfg]); // eslint-disable-line react-hooks/exhaustive-deps
+  const expired = platform === "twitch" && !!cfg?.session_expired;      // session à refaire : pareil
+  useEffect(() => { if (expired) setOpen(true); }, [expired]);
+
+  const color = platform === "youtube" ? YOUTUBE : platform === "custom" ? CUSTOM : TWITCH;
+  const beforeStart = async () => {
+    // Catégorie Twitch auto = jeu en cours (Steam OU raccourci non-Steam).
+    try {
+      const gn = (Router as any)?.MainRunningApp?.display_name;
+      if (gn) await call<[string], any>("set_game", gn);
+    } catch { /* pas de jeu détecté → on garde la catégorie précédente */ }
+  };
+  return (
+    <>
+      <PanelSection>
+        <PanelSectionRow>
+          <DropdownItem label={t("live_platform")} selectedOption={platform} disabled={!!active}
+            rgOptions={[
+              { data: "twitch", label: <><FaTwitch style={{ verticalAlign: "-0.125em" }} /> Twitch</> },
+              { data: "youtube", label: <><FaYoutube style={{ verticalAlign: "-0.125em" }} /> YouTube</> },
+              { data: "custom", label: <><IcBroadcast /> RTMP</> },
+            ]} onChange={(e: any) => pick({ platform: e.data, tab: "live" })} />
+        </PanelSectionRow>
+        <StreamControls key={platform} platform={platform as StreamPlatform} color={color} ready={ready}
+          clip={platform === "twitch"} beforeStart={platform === "twitch" ? beforeStart : undefined} />
+      </PanelSection>
+      <PanelSection>
+        <PanelSectionRow>
+          <ToggleField label={<><IcHealth /> {t("health_show")}</>} description={t("health_show_desc")} checked={showHealth}
+            onChange={(v: boolean) => {
+              setShowHealth(v);
+              try { localStorage.setItem(HEALTH_SHOWN_KEY, v ? "1" : "0"); } catch {}
+            }} />
+        </PanelSectionRow>
+        {showHealth && <HealthPanel />}
+      </PanelSection>
+      <Fold title={t("platform_settings", { p: platform === "custom" ? "RTMP" : platformName(platform) })}
+        icon={platform === "twitch" ? <FaTwitch /> : platform === "youtube" ? <FaYoutube /> : <IcBroadcast />}
+        open={open} onToggle={setOpen}>
+        {platform === "twitch" ? <TwitchSection onChange={refresh} />
+          : platform === "custom" ? <CustomSection onChange={refresh} /> : <YouTubeSection onChange={refresh} />}
+      </Fold>
+      <WebcamQuick />
+    </>
+  );
+}
+
+// ── Onglet CHAT : une liste pour choisir le chat, puis ses réglages (#32) ────
+const CHAT_PLATFORM_KEY = "bonecast_chat_platform";
+type ChatPlatform = "twitch" | "youtube";
+function ChatTab() {
+  const [platform, setPlatform] = useState<ChatPlatform>(() => {
+    let v: string | null = null;
+    try { v = localStorage.getItem(CHAT_PLATFORM_KEY); } catch {}
+    return (v || lastStreamPlatform()) === "youtube" ? "youtube" : "twitch";
+  });
+  return (
+    <>
+      <PanelSection>
+        <PanelSectionRow>
+          <DropdownItem label={t("chat_platform")} selectedOption={platform}
+            rgOptions={[
+              { data: "twitch", label: <><FaTwitch style={{ verticalAlign: "-0.125em" }} /> Twitch</> },
+              { data: "youtube", label: <><FaYoutube style={{ verticalAlign: "-0.125em" }} /> YouTube</> },
+            ]}
+            onChange={(e: any) => {
+              setPlatform(e.data);
+              try { localStorage.setItem(CHAT_PLATFORM_KEY, e.data); } catch {}
+            }} />
+        </PanelSectionRow>
+      </PanelSection>
+      <ChatSection key={platform} platform={platform} />
+    </>
+  );
+}
+
+// Chat d'une plateforme : overlay + écrire dans son chat.
 function ChatSection({ platform }: { platform: "twitch" | "youtube" }) {
   const yt = platform === "youtube";
   // Connecté à Twitch sans le droit de lire les followers (login antérieur) →
@@ -904,7 +996,7 @@ function ChatSection({ platform }: { platform: "twitch" | "youtube" }) {
 
   return (
     <>
-      {canSend && <PanelSection title={t("chat_write_title")}>
+      {canSend && <PanelSection title={t("chat_write_title")} icon={<IcSend />}>
       {followsMissing && (
         <PanelSectionRow>
           <div style={{ fontSize: 11, opacity: 0.75, color: "#fff", lineHeight: 1.5 }}>
@@ -924,7 +1016,7 @@ function ChatSection({ platform }: { platform: "twitch" | "youtube" }) {
         </PanelSectionRow>
         {chatMsg && <PanelSectionRow><div style={{ fontSize: 11, color: "#fff" }}>{chatMsg}</div></PanelSectionRow>}
       </PanelSection>}
-      <PanelSection title={t("overlay_title")}>
+      <PanelSection title={t("overlay_title")} icon={<IcChat />}>
         <PanelSectionRow>
           <div style={{ fontSize: 11, opacity: 0.75, color: "#fff" }}>
             {yt ? (channelSet ? t("yt_channel_current", { ch: channelSet }) : t("yt_channel_none"))
@@ -1092,7 +1184,7 @@ function StreamSettings({ platform }: { platform: StreamPlatform }) {
   // (webcam, dossier des vidéos, reprise, écran pause) est dans Config.
   return (
     <>
-      <PanelSection title={t("sec_video")}>
+      <PanelSection title={t("sec_video")} icon={<IcTv />}>
         <PanelSectionRow>
           <DropdownItem label={t("resolution")} selectedOption={st.resolution}
             rgOptions={[
@@ -1142,7 +1234,7 @@ function StreamSettings({ platform }: { platform: StreamPlatform }) {
           </PanelSectionRow>
         )}
       </PanelSection>
-      <PanelSection title={t("sec_audio")}>
+      <PanelSection title={t("sec_audio")} icon={<IcSound />}>
         <PanelSectionRow>
           <SliderField label={t("audio_bitrate", { v: st.audio_bitrate })} value={st.audio_bitrate}
             min={96} max={320} step={16} showValue={false}
@@ -1192,9 +1284,9 @@ function StreamSettings({ platform }: { platform: StreamPlatform }) {
             ]} onChange={(e: any) => pushSt({ mic_denoise: e.data })} />
         </PanelSectionRow>
       </PanelSection>
-      <PanelSection title={t("sec_record")}>
+      <PanelSection title={t("sec_record")} icon={<IcRecord />}>
         <PanelSectionRow>
-          <ToggleField label={t("record_toggle")}
+          <ToggleField label={<><IcRecord /> {t("record_toggle")}</>}
             checked={!!st.record}
             description={t("record_desc")}
             onChange={(v: boolean) => pushSt({ record: v })} bottomSeparator="none" />
@@ -1223,7 +1315,7 @@ function WebcamSection() {
     setW((prev: any) => { const next = { ...prev, ...patch };
       call("set_webcam_settings", next).catch(() => {}); return next; });
   return (
-    <PanelSection title={t("sec_webcam")}>
+    <PanelSection title={t("sec_webcam")} icon={<IcCam />}>
       <PanelSectionRow>
         <ToggleField label={t("webcam_add")} checked={!!w.on}
           description={cam && !cam.found ? t("webcam_none")
@@ -1278,7 +1370,7 @@ function WebcamQuick() {
   const desc = cam.streaming && !cam.live && on ? t("webcam_next_live")
     : `${t("webcam_found", { name: cam.name })} — ${t("webcam_more_in_config")}`;
   return (
-    <PanelSection title={t("sec_webcam")}>
+    <PanelSection title={t("sec_webcam")} icon={<IcCam />}>
       <PanelSectionRow>
         <ToggleField label={t("webcam_add")} checked={on} description={desc} bottomSeparator="none"
           onChange={(v: boolean) => {
@@ -1351,7 +1443,7 @@ function AlertsSetting() {
 
 function StreamCommonSection() {
   return (
-    <PanelSection title={t("sec_stream_common")}>
+    <PanelSection title={t("sec_stream_common")} icon={<IcBroadcast />}>
       {/* Où vont les enregistrements : stockage interne, carte SD, disque externe (#1). */}
       <RecordLocation />
       <ResumeWindow />
@@ -1443,7 +1535,7 @@ function UpdaterSection() {
     : t("upd_check");
 
   return (
-    <PanelSection title={t("updates_title")}>
+    <PanelSection title={t("updates_title")} icon={<IcUpdate />}>
       <PanelSectionRow>
         <ToggleField label={t("upd_auto")} checked={auto}
           description={t("upd_auto_desc")}
@@ -1498,7 +1590,7 @@ function AccountsSection() {
   useEffect(() => { load(); }, []);
   if (!tw && !yt) return null;
   return (
-    <PanelSection title={t("accounts_title")}>
+    <PanelSection title={t("accounts_title")} icon={<IcPeople />}>
       {tw && <AccountRow icon={<FaTwitch />} color={TWITCH} name={tw.name}
         onLogout={() => call("logout").then(load).catch(() => {})} />}
       {yt && <AccountRow icon={<FaYoutube />} color={YOUTUBE} name={yt.name}
@@ -1515,10 +1607,10 @@ function AboutSection() {
   }, []);
   const open = (url: string) => { try { (window as any).SteamClient?.URL?.ExecuteSteamURL?.("steam://openurl/" + url); } catch {} };
   return (
-    <PanelSection title={t("about_title")}>
+    <PanelSection title={t("about_title")} icon={<IcInfo />}>
       <PanelSectionRow>
         <div style={{ fontSize: 11, color: "#aaa", lineHeight: 1.6 }}>
-          <div><b style={{ color: "#fff" }}>BoneCast</b>{version ? ` v${version}` : ""} 🦴📡</div>
+          <div><b style={{ color: "#fff" }}>BoneCast</b>{version ? ` v${version}` : ""} <BoneCastIcon /></div>
           <div>{t("by")} <span style={{ color: TWITCH }}>Necrosiak</span></div>
         </div>
       </PanelSectionRow>
@@ -1545,9 +1637,14 @@ function MenuEntrySection() {
   );
 }
 
-function ConfigSection() {
+function ConfigSection({ expanded }: { expanded?: boolean }) {
   return (
     <>
+      {!expanded && <Plain>
+        <ActionCard onClick={() => { selectTab({ platform: lastStreamPlatform(), tab: "live" }); openExpanded(); }}>
+          {t("view_expanded")}
+        </ActionCard>
+      </Plain>}
       <WebcamSection />
       <StreamCommonSection />
       <MenuEntrySection />
@@ -1664,12 +1761,12 @@ function WatchSection() {
     4: [["grid", t("watch_grid")], ["one_plus_three", "1 + 3"], ["row", t("watch_row")]],
   };
   return (
-    <PanelSection title={t("watch_title")}>
+    <PanelSection title={t("watch_title")} icon={<EyeIcon />}>
       <PanelSectionRow><div style={{ fontSize: 11, opacity: 0.75 }}>
         {t("watch_intro")}
       </div></PanelSectionRow>
-      <PanelSectionRow><div style={{ display: "flex", alignItems: "center", gap: 8, width: "100%" }}>
-        <div style={{ flex: 1, fontSize: 13, fontWeight: 700 }}>{t("watch_followed_title")}</div>
+      <PanelSectionRow><div style={{ width: "100%" }}>
+        <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 6 }}>{t("watch_followed_title")}</div>
         <ActionCard color={TWITCH} disabled={followedBusy} onClick={refreshFollowed}>
           <IcRefresh /> {followedBusy ? "…" : t("watch_followed_refresh")}
         </ActionCard>
@@ -1688,7 +1785,7 @@ function WatchSection() {
           <ActionCard color={TWITCH} active={selected} disabled={full} center={false}
             onClick={() => playFollowed(live.login)}>
             <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0, width: "100%", textAlign: "left" }}>
-              <div style={{ width: 82, height: 46, flex: "0 0 auto", position: "relative", overflow: "hidden", borderRadius: 3, background: "rgba(0,0,0,0.35)" }}>
+              <div style={{ width: 82, height: 46, flex: "0 0 auto", position: "relative", overflow: "hidden", borderRadius: 6, background: "rgba(0,0,0,0.35)" }}>
                 {thumbnail && <img src={thumbnail} alt="" style={{ display: "block", width: "100%", height: "100%", objectFit: "cover" }} />}
                 <span style={{ position: "absolute", left: 4, bottom: 3, padding: "1px 3px", borderRadius: 2, background: "#e91916", color: "#fff", fontSize: 8, fontWeight: 800, letterSpacing: 0.3 }}>LIVE</span>
               </div>
@@ -1781,56 +1878,52 @@ function useSelection(): [Selection, (value: Selection) => void] {
     sync();
     return () => window.removeEventListener(SELECTION_EVENT, sync);
   }, []);
-  return [value, (next) => {
-    selection = next;
-    if (isStreamPlatform(next.platform)) try { localStorage.setItem(LAST_PLATFORM_KEY, next.platform); } catch {}
-    window.dispatchEvent(new Event(SELECTION_EVENT));
-  }];
+  return [value, selectTab];
 }
-// One catalogue and the SAME business components for both interfaces.
-function platformSections(platform: Platform): ExpandedSection[] {
-  if (platform === "config") return [{ id: "config:settings", label: t("tab_settings"), icon: <IcGear /> }];
-  if (platform === "output") return [{ id: "output:settings", label: t("tab_output"), icon: <IcSliders /> }];
-  const color = platform === "twitch" ? TWITCH : platform === "custom" ? CUSTOM : YOUTUBE;
-  if (platform === "custom") return [
-    { id: "custom:live", label: t("tab_live"), icon: <IcBroadcast />, color },
-  ];
-  return [
-    { id: platform + ":live", label: t("tab_live"), icon: <IcBroadcast />, color },
-    ...(platform === "twitch" ? [{ id: "twitch:watch", label: t("tab_watch"), icon: <EyeIcon />, color }] : []),
-    { id: platform + ":chat", label: t("tab_chat"), icon: <IcChat />, color },
-  ];
+function selectTab(next: Selection) {
+  selection = next;
+  if (isStreamPlatform(next.platform)) try { localStorage.setItem(LAST_PLATFORM_KEY, next.platform); } catch {}
+  window.dispatchEvent(new Event(SELECTION_EVENT));
 }
-function SectionContent({ platform, tab }: Selection) {
-  if (platform === "config") return <ConfigSection />;
+// #32 : Stream = Live, Chat, Visionnage ; la plateforme se choisit DANS l'onglet.
+// Un seul catalogue et les MÊMES composants pour le menu rapide et la vue étendue.
+const streamTabs = (): { tab: Tab; label: string; icon: any }[] => [
+  { tab: "live", label: t("tab_live"), icon: <IcBroadcast /> },
+  { tab: "chat", label: t("tab_chat"), icon: <IcChat /> },
+  { tab: "watch", label: t("tab_watch"), icon: <EyeIcon /> },
+];
+const sectionId = (v: Selection) => isStreamPlatform(v.platform) ? "stream:" + v.tab : v.platform;
+function selectSection(id: string) {
+  if (id === "output" || id === "config") selectTab({ platform: id, tab: "settings" });
+  else selectTab({ platform: lastStreamPlatform(), tab: id.split(":")[1] as Tab });
+}
+function SectionContent({ platform, tab, expanded }: Selection & { expanded?: boolean }) {
+  if (platform === "config") return <ConfigSection expanded={expanded} />;
   if (platform === "output") return <StreamSettings platform={lastStreamPlatform()} />;
-  if (tab === "live") return <>
-    {platform === "twitch" ? <LiveSection /> : platform === "custom" ? <CustomSection /> : <YouTubeSection />}
-    <WebcamQuick />
-  </>;
-  if (tab === "watch" && platform === "twitch") return <WatchSection />;
-  if (tab === "chat" && platform !== "custom") return <ChatSection platform={platform} />;
-  return <>
-    {platform === "twitch" ? <LiveSection /> : platform === "custom" ? <CustomSection /> : <YouTubeSection />}
-    <WebcamQuick />
-  </>;
+  if (tab === "watch") return <WatchSection />;
+  if (tab === "chat") return <ChatTab />;
+  return <LiveTab />;
 }
 const Modal = ModalRoot as any;
 let expandedModal: { Close: () => void } | null = null;
 let openingExpanded = false;
 function ExpandedContent({ closeModal }: { closeModal?: () => void }) {
-  const [value, pick] = useSelection();
+  const [value] = useSelection();
   useEffect(() => () => { expandedModal = null; openingExpanded = false; }, []);
-  const sections = (["twitch", "youtube", "custom", "output", "config"] as Platform[]).flatMap((platform) =>
-    platformSections(platform).map(section => ({ ...section,
-      label: platform === "config" ? t("tab_config") : platform === "output" ? t("tab_output")
-        : platformName(platform) + " · " + section.label })));
+  const sections: ExpandedSection[] = [
+    ...streamTabs().map(({ tab, label, icon }) => ({ id: "stream:" + tab, label, icon, color: TWITCH })),
+    { id: "output", label: t("tab_output"), icon: <IcSliders /> },
+    { id: "config", label: t("tab_config"), icon: <IcGear /> },
+  ];
+  const id = sectionId(value);
   return <Modal closeModal={closeModal} onCancel={closeModal} bAllowFullSize>
     <ExpandedFrame brand="BoneCast" icon={<BoneCastIcon />} sections={sections}
-      selected={value.platform + ":" + (isStreamPlatform(value.platform) ? value.tab : "settings")}
-      onSelect={id => { const [platform, tab] = id.split(":"); pick({ platform: platform as Platform, tab: tab as Tab }); }}
+      selected={id} onSelect={selectSection}
       onClose={() => closeModal?.()} closeLabel={t("view_close")}>
-      <SectionContent key={value.platform + ":" + value.tab} {...value} />
+      <Kit>
+        <Plain><StatusBox /></Plain>
+        <SectionContent key={id} {...value} expanded />
+      </Kit>
     </ExpandedFrame>
   </Modal>;
 }
@@ -1849,34 +1942,26 @@ function BoneCastRoute() {
   return null;
 }
 function Content() {
-  const [value, pick] = useSelection();
+  const [value] = useSelection();
   const [focus, setFocus] = useState<string | null>(null);
-  const { platform } = value;
-  const accent = platform === "youtube" ? YOUTUBE : platform === "custom" ? CUSTOM : TWITCH;
-  const button = (id: string, label: any, active: boolean, activate: () => void, color?: string) =>
-    <TabBtn key={id} active={active} focused={focus === id} color={color} onClick={activate}
-      onFocus={() => setFocus(id)} onBlur={() => setFocus(null)}>{label}</TabBtn>;
-  return <>
-    <PanelSection><PanelSectionRow><ActionCard onClick={openExpanded}>{t("view_expanded")}</ActionCard></PanelSectionRow></PanelSection>
-    <PanelSection><PanelSectionRow><div style={{ width: "100%" }}>
+  const id = sectionId(value);
+  const inStream = isStreamPlatform(value.platform);
+  const button = (key: string, label: any, active: boolean, target = key) =>
+    <TabBtn key={key} active={active} sub={key.includes(":")} focused={focus === key} onClick={() => selectSection(target)}
+      onFocus={() => setFocus(key)} onBlur={() => setFocus(null)}>{label}</TabBtn>;
+  return <Kit>
+    <Plain>
+      <StatusBox />
       <TabRow>
-        {button("stream", <><IcBroadcast /> {t("tab_stream")}</>, isStreamPlatform(platform),
-          () => pick({ platform: lastStreamPlatform(), tab: "live" }), accent)}
-        {button("output", <><IcSliders /> {t("tab_output")}</>, platform === "output",
-          () => pick({ platform: "output", tab: "settings" }))}
-        {button("config", <IcGear />, platform === "config", () => pick({ platform: "config", tab: "settings" }))}
+        {button("stream", <><IcBroadcast /> {t("tab_stream")}</>, inStream, "stream:live")}
+        {button("output", <><IcSliders /> {t("tab_output")}</>, id === "output")}
+        {button("config", <><IcGear /> {t("tab_config")}</>, id === "config")}
       </TabRow>
-      {isStreamPlatform(platform) && <TabRow>
-        {button("twitch", <><FaTwitch /> Twitch</>, platform === "twitch", () => pick({ platform: "twitch", tab: "live" }), TWITCH)}
-        {button("youtube", <><FaYoutube /> YouTube</>, platform === "youtube", () => pick({ platform: "youtube", tab: "live" }), YOUTUBE)}
-        {button("custom", <><IcBroadcast /> RTMP</>, platform === "custom", () => pick({ platform: "custom", tab: "live" }), CUSTOM)}
-      </TabRow>}
-      {isStreamPlatform(platform) && platformSections(platform).length > 1 && <TabRow>{platformSections(platform).map(section =>
-        button(section.id, <>{section.icon} {section.label}</>, section.id === platform + ":" + value.tab,
-          () => pick({ platform, tab: section.id.split(":")[1] as Tab }), accent))}</TabRow>}
-    </div></PanelSectionRow></PanelSection>
-    <SectionContent key={platform + ":" + value.tab} {...value} />
-  </>;
+      {inStream && <TabRow sub>{streamTabs().map(({ tab, label, icon }) =>
+        button("stream:" + tab, <>{icon} {label}</>, id === "stream:" + tab))}</TabRow>}
+    </Plain>
+    <SectionContent key={id} {...value} />
+  </Kit>;
 }
 
 // Notif native Steam (DisplayClientNotification, type 1 = popup + son). Le

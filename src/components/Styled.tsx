@@ -46,10 +46,10 @@ export function CardBtn({ active, focused, color, disabled, center, big, onClick
       style={{
         display: "flex", alignItems: "center", justifyContent: center ? "center" : "flex-start",
         gap: 8, width: "100%", minWidth: 0,
-        padding: big ? "12px 14px" : "7px 10px", margin: 0, minHeight: 0, boxSizing: "border-box",
-        borderRadius: 6, color: "#fff", fontSize: big ? 14 : 12, fontWeight: active ? 700 : 400,
-        background: active ? c : "rgba(255,255,255,0.05)",
-        border: active ? "1px solid " + c : "1px solid transparent",
+        padding: big ? "12px 14px" : "9px 11px", margin: 0, minHeight: 0, boxSizing: "border-box",
+        borderRadius: 8, color: "#fff", fontSize: big ? 14 : 12.5, fontWeight: active ? 700 : 600, height: "auto", lineHeight: 1.3,
+        background: active ? c : "rgba(255,255,255,0.08)",
+        border: active ? "1px solid " + c : "1px solid rgba(255,255,255,0.1)",
         opacity: disabled ? 0.5 : 1,
         ...focusHalo(c, focused),
       }}

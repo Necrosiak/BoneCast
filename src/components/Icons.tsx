@@ -2,7 +2,9 @@
 // SteamOS (même passe que Steamcord v1.16.1). Bootstrap Icons via react-icons
 // (déjà en dép, tree-shaké) : 1em / currentColor → hérite taille et couleur.
 import {
-  BsArrowRepeat, BsBoxArrowRight, BsBroadcast, BsChatDots, BsController,
+  BsActivity, BsArrowRepeat, BsBoxArrowRight, BsBroadcast, BsCameraVideo, BsCameraVideoOff,
+  BsChevronDown, BsCloudDownload, BsInfoCircle, BsPeople, BsTv, BsVolumeUp,
+  BsChatDots, BsController, BsPauseFill, BsPlayFill, BsRecordCircle, BsStopFill,
   BsFilm, BsGear, BsGithub, BsKey, BsMic, BsMicMute, BsSave, BsSend, BsSliders,
 } from "react-icons/bs";
 
@@ -14,6 +16,19 @@ const mk = (C: any) => (p: IcProps = {}) => (
 );
 
 export const IcBroadcast = mk(BsBroadcast);
+export const IcCam = mk(BsCameraVideo);
+export const IcCamOff = mk(BsCameraVideoOff);
+export const IcHealth = mk(BsActivity);
+export const IcPause = mk(BsPauseFill);
+export const IcPlay = mk(BsPlayFill);
+export const IcRecord = mk(BsRecordCircle);
+export const IcStop = mk(BsStopFill);
+export const IcChevron = mk(BsChevronDown);
+export const IcInfo = mk(BsInfoCircle);
+export const IcPeople = mk(BsPeople);
+export const IcSound = mk(BsVolumeUp);
+export const IcTv = mk(BsTv);
+export const IcUpdate = mk(BsCloudDownload);
 export const IcChat = mk(BsChatDots);
 export const IcController = mk(BsController);
 export const IcFilm = mk(BsFilm);

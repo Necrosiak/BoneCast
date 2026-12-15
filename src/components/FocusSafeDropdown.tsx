@@ -6,8 +6,8 @@
 // focus sur l'interrupteur « Enregistrer le live localement » situé dessous ;
 // l'appui suivant de la manette activait alors l'enregistrement. On rend donc
 // le focus au bouton du menu, là où l'utilisateur l'attend.
-import { useEffect, useRef } from "react";
-import { DropdownItem } from "@decky/ui";
+import { forwardRef, useEffect, useRef, useState } from "react";
+import { DialogButton, Dropdown } from "@decky/ui";
 import type { DropdownItemProps } from "@decky/ui";
 
 // Après la fermeture du menu, un focus() du DOM ne déplace plus le focus
@@ -118,11 +118,33 @@ function watchDocument(doc: Document | null | undefined) {
   doc.addEventListener("click", handler, true);
 }
 
+// Bouton de la liste (#32) : nom au-dessus, valeur sur toute la largeur, au lieu
+// de la demi-ligne de Steam qui la coupait (« 720p … »). Le menu reste le sien.
+const Btn = DialogButton as any, SteamDropdown = Dropdown as any;
+const SelectButton = forwardRef<HTMLElement, any>(({ children, opened, arrowClassName, className, disabled, ...rest }, ref) => {
+  const [focused, setFocused] = useState(false);
+  const on = () => setFocused(true), off = () => setFocused(false);
+  return <Btn {...rest} ref={ref} disabled={disabled} noFocusRing onFocus={on} onBlur={off} onGamepadFocus={on} onGamepadBlur={off}
+    style={{ display: "flex", alignItems: "center", gap: 8, width: "100%", minWidth: 0, minHeight: 0, height: "auto",
+      margin: 0, padding: "9px 11px", boxSizing: "border-box", borderRadius: 8, textAlign: "left", lineHeight: 1.3,
+      fontSize: 13, fontWeight: 600, color: "#fff", background: "rgba(0,0,0,0.28)",
+      border: "1px solid " + (opened ? "#9146ff" : "rgba(255,255,255,0.1)"), opacity: disabled ? 0.55 : 1,
+      boxShadow: focused ? "0 0 0 2px #fff, 0 0 8px 1px #9146ff" : "none" }}>
+    <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{children}</span>
+    <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" style={{ flexShrink: 0, opacity: 0.8 }}>
+      <path d="M2 5l6 6 6-6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  </Btn>;
+});
+
 export function FocusSafeDropdown(props: DropdownItemProps) {
   const box = useRef<HTMLDivElement | null>(null);
   const id = typeof props.label === "string" ? props.label : String(props.strDefaultLabel ?? "dropdown");
+  const { label: _label, description, bottomSeparator: _separator, ...dropdown } = props;
   useEffect(() => { watchDocument(box.current?.ownerDocument); });
   return <div ref={box} data-bc-dropdown={id} style={{ width: "100%" }}>
-    <DropdownItem {...props} />
+    {props.label && <div style={{ fontSize: 12, color: "rgba(255,255,255,0.65)", margin: "0 2px 5px" }}>{props.label}</div>}
+    <SteamDropdown {...dropdown} aria-label={id} renderButton={SelectButton} />
+    {description && <div style={{ fontSize: 11, color: "rgba(255,255,255,0.65)", lineHeight: 1.4, margin: "5px 2px 0", overflowWrap: "anywhere" }}>{description}</div>}
   </div>;
 }

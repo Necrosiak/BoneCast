@@ -17,7 +17,7 @@ function slice(name) {
   return source.slice(start, next < 0 ? undefined : next);
 }
 
-for (const section of ['LiveSection', 'YouTubeSection']) {
+for (const section of ['TwitchSection', 'YouTubeSection']) {
   test(`${section} keeps no title draft of its own`, () => {
     const body = slice(section);
     assert.doesNotMatch(body, /titleInput/);
