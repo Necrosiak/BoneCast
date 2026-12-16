@@ -1648,8 +1648,8 @@ function ConfigSection({ expanded }: { expanded?: boolean }) {
       <WebcamSection />
       <StreamCommonSection />
       <MenuEntrySection />
-      <UpdaterSection />
       <AccountsSection />
+      <UpdaterSection />
       <AboutSection />
     </>
   );
