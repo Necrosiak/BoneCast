@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.11 — 2026-12-16
+
+### Fixes
+
+- **Sliders wider than their card.** In the new menu, every slider ran past the right edge of its card and of the panel. Steam gives sliders a fixed minimum width, which was larger than the new cards. They now fit the card ([#32](https://github.com/Necrosiak/BoneCast/issues/32)).
+
+Validation: measured in the real Quick Access menu on a BC-250 in Game Mode. The seven sliders shown in Output and Config went 18 pixels past their card before, and now keep the same margin on both sides; nothing else sticks out in the five screens. Interface tests, type check and build pass. The chat overlay and Watch sliders, which only show when those options are on, and the expanded view were not checked on screen; they use the same slider.
+
 ## 0.9.10 — 2026-12-15
 
 ### Fixes
