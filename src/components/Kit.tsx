@@ -21,12 +21,22 @@ function css(): string {
   const cls = (map: any, key: string) => (map?.[key] ? "." + map[key] : ".bc-absent");
   const field = cls(gamepadDialogClasses, "Field"), track = cls(gamepadSliderClasses, "SliderTrack");
   const section = cls(quickAccessControlsClasses, "PanelSection"), handle = cls(gamepadSliderClasses, "SliderHandle");
+  const row = cls(gamepadDialogClasses, "FieldChildrenWithIcon"), inner = cls(gamepadDialogClasses, "FieldChildrenInner");
+  const labelRow = cls(gamepadDialogClasses, "FieldLabelRow"), label = cls(gamepadDialogClasses, "FieldLabel");
   return `
 .bc-ui ${section}${section} { margin-top: 0; margin-bottom: 10px; padding-top: 0; padding-bottom: 0; }
 .bc-slider ${handle}${handle} { background: #fff; }
 .bc-slider .DialogSlider_Grabber { background: #fff; }
 .bc-slider ${field}${field}${field} { padding: 6px 4px; margin: 0; background: transparent; border-radius: 8px; }
 .bc-slider ${field}${field}${field}::after { display: none; }
+/* Steam impose 270 px au contrôle : plus que l'intérieur de nos cartes (~244 px),
+   la barre sortait de la carte et du panneau (#32). Sa règle passe par
+   #QuickAccess-Menu : sans !important, la nôtre ne gagne jamais. */
+.bc-slider { --slider-min-width: 0px; --gamepad-field-control-min-width: 0px; }
+.bc-slider ${field}${field}${field} ${row} { min-width: 0 !important; max-width: 100%; width: 100%; flex: 1 1 auto; }
+.bc-slider ${field}${field}${field} ${labelRow} { width: 100%; margin: 0; }
+.bc-slider ${field}${field}${field} ${label} { display: none; }
+.bc-slider ${field}${field}${field} ${inner} { min-width: 0 !important; max-width: 100%; flex: 1 1 auto; }
 .bc-slider ${track}${track} { --left-track-color: ${TWITCH}; }
 .bc-slider .DialogSlider_Container { padding: 4px 0; margin: 0; background: transparent; }
 .bc-slider .DialogSlider_Value { background: ${TWITCH}; }

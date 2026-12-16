@@ -62,3 +62,11 @@ test('the style sheet survives Steam dropping a class', () => {
   const css = all(Kit({ children: [] }), 'style')[0].props.children.join('');
   assert.doesNotMatch(css, /undefined|null/);
 });
+
+test('a slider may shrink to its card instead of keeping Steam\'s fixed width', () => {
+  ui.gamepadDialogClasses = { Field: 'F', FieldChildrenWithIcon: 'Row', FieldChildrenInner: 'Inner', FieldLabelRow: 'LabelRow', FieldLabel: 'Label' };
+  const css = [].concat(all(Kit({ children: null }), 'style')[0].props.children).join('');
+  delete ui.gamepadDialogClasses;
+  assert.match(css, /\.bc-slider \.F\.F\.F \.Row \{ min-width: 0 !important; max-width: 100%; width: 100%;/);
+  assert.match(css, /\.bc-slider \.F\.F\.F \.Inner \{ min-width: 0 !important;/);
+});
