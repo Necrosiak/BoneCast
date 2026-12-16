@@ -223,7 +223,11 @@ class Plugin:
                         # #19 : mixeur (volumes en %, réglables en direct) et
                         # réduction du bruit du micro (au démarrage du live).
                         "vol_game": 100, "vol_mic": 100, "vol_discord": 100,
-                        "mic_denoise": "off"}
+                        "mic_denoise": "off",
+                        # Crop to 16:9: drop equal top/bottom strips of a frame
+                        # taller than 16:9 (16:9 picture letterboxed on the
+                        # 16:10 Deck). Off = unchanged behaviour.
+                        "crop_16_9": False}
     _MIX_KEYS = {"vol_game": "game", "vol_mic": "mic", "vol_discord": "discord"}
     # Mesuré le 01/12 (bruit rose -60 dB) : léger -13 dB, fort -22 dB de bruit,
     # niveau de la voix inchangé ; ~2 % d'un cœur sur la BC-250. highpass coupe
@@ -2190,7 +2194,35 @@ class Plugin:
         return 1280, 720
 
     @classmethod
-    async def _start_camera_feeder(cls, out_fd, size=(1280, 720), fps=30, steady=False):
+    async def _probe_screen_size(cls):
+        """Native size of the game screen as (W, H), or None when unreadable."""
+        from asyncio import create_subprocess_exec, wait_for
+        from subprocess import PIPE, DEVNULL
+        try:
+            p = await create_subprocess_exec(
+                sys_python(), str(cls._feeder_script()), "--probe-size",
+                env=cls._gst_environment(), stdin=DEVNULL, stdout=PIPE, stderr=DEVNULL)
+            out, _ = await wait_for(p.communicate(), timeout=15)
+            cw, ch = (int(v) for v in out.decode().strip().split("x"))
+            if cw > 0 and ch > 0:
+                return cw, ch
+        except Exception as e:
+            logger.warning(f"[stream] crop to 16:9: screen size unreadable ({e!r})")
+        return None
+
+    @staticmethod
+    def _crop_16_9_size(size):
+        """Size of the centered 16:9 crop of size when it is taller than 16:9
+        (same math as gst_camera.crop_16_9_margins), otherwise size itself."""
+        w, h = size
+        if w <= 0 or h <= 0 or w * 9 >= h * 16:
+            return w, h
+        keep = (w * 9 // 16) & ~1
+        return (w, keep) if keep >= 2 else (w, h)
+
+    @classmethod
+    async def _start_camera_feeder(cls, out_fd, size=(1280, 720), fps=30, steady=False,
+                                   crop_16_9=False):
         """Lance gst_camera.py --stdout : il capture l'écran gamescope et écrit
         les images brutes (YUY2 1280x720@30) dans `out_fd`, un tuyau dont ffmpeg
         lit l'autre bout. Plus de /dev/video42 : v4l2loopback n'est pas chargé
@@ -2202,6 +2234,7 @@ class Plugin:
             sys_python(), str(cls._feeder_script()), "--stdout",
             "--size", f"{size[0]}x{size[1]}", "--fps", str(int(fps)),
             *(["--steady"] if steady else []),
+            *(["--crop-16-9"] if crop_16_9 else []),
             env=cls._gst_environment(), stdin=DEVNULL, stdout=out_fd, stderr=PIPE)
         create_task(stream_watcher(cls._camera_feeder.stderr, True, prefix="[gstcam]"))
         return True
@@ -2743,6 +2776,29 @@ class Plugin:
         # Taille et cadence de la CAPTURE = celles du stream (avant : 1280x720@30
         # fixe, BoneCast #1). Voir _capture_size pour « source ».
         cap_w, cap_h = await cls._capture_size(w, h)
+        # Crop to 16:9: the feeder crops the captured frame before scaling it.
+        # The frames it writes (and so the encoded stream and the recording)
+        # must be 16:9 too: an 800p (1280x800) output, or "source" on a 16:10
+        # screen, becomes the centered 16:9 crop (1280x720) instead of being
+        # scaled back up with side bars or stretched. 720p/1080p stay as they
+        # are. A captured screen that is 16:9 or wider is left alone.
+        crop_16_9 = bool(st.get("crop_16_9"))
+        if crop_16_9:
+            native = await cls._probe_screen_size()
+            if not w and native:
+                # Same cap as _capture_size, from this probe.
+                k = min(1.0, 1920 / native[0], 1080 / native[1])
+                cap_w, cap_h = int(native[0] * k) & ~1, int(native[1] * k) & ~1
+            # Screen unreadable: the feeder still decides per frame, and an
+            # output taller than 16:9 (800p) is made 16:9 as on the Deck.
+            if native is None or native[0] * 9 < native[1] * 16:
+                cap_w, cap_h = cls._crop_16_9_size((cap_w, cap_h))
+                w, h = cls._crop_16_9_size((w, h))
+                logger.info(f"[stream] crop to 16:9: screen "
+                            f"{f'{native[0]}x{native[1]}' if native else 'unknown'} "
+                            f"-> output {cap_w}x{cap_h}")
+            else:
+                crop_16_9 = False
         cap_fps = fps if fps in (30, 60) else 30
         gop = max(1, int(st.get("keyframe", 2)) * fps)   # keyframe toutes les N s (Twitch = 2 s)
         # Résout l'encodeur : auto = meilleur matériel dispo, sinon respecte le choix
@@ -2982,7 +3038,8 @@ class Plugin:
                     al["url"], (cap_w, cap_h), al_fps, logger)
                 cls._alert_feed.start(al_wfd)          # le fil d'écriture ferme ce bout
                 al_wfd = None
-            await cls._start_camera_feeder(wfd, (cap_w, cap_h), cap_fps, steady=steady)
+            await cls._start_camera_feeder(wfd, (cap_w, cap_h), cap_fps, steady=steady,
+                                           crop_16_9=crop_16_9)
             os.close(rfd); os.close(wfd)
             rfd = wfd = None
             create_task(cls._watch_progress(cls._stream_proc.stdout))

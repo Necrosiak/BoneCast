@@ -1195,6 +1195,11 @@ function StreamSettings({ platform }: { platform: StreamPlatform }) {
             ]} onChange={(e: any) => pushSt({ resolution: e.data })} />
         </PanelSectionRow>
         <PanelSectionRow>
+          <ToggleField label={t("crop_16_9")} description={t("crop_16_9_desc")}
+            checked={!!st.crop_16_9}
+            onChange={(v: boolean) => pushSt({ crop_16_9: v })} bottomSeparator="none" />
+        </PanelSectionRow>
+        <PanelSectionRow>
           <DropdownItem label={t("fps_label")} selectedOption={st.fps}
             rgOptions={[{ data: 30, label: "30 fps" }, { data: 60, label: "60 fps" }]}
             onChange={(e: any) => pushSt({ fps: e.data })} />
