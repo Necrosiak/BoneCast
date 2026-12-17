@@ -147,6 +147,8 @@ export default {
   "quality_title": "直播画质",
   "resolution": "分辨率",
   "res_source": "原始尺寸（不缩放）",
+  "crop_16_9": "裁剪为 16:9",
+  "crop_16_9_desc": "从较高的画面（例如 Deck 16:10 屏幕上的 16:9 画面）上下各裁去相同高度。800p 将以 1280×720 推流。下次直播或录制时生效",
   "fps_label": "帧/秒",
   "video_bitrate": "视频码率 {v} kbps",
   "audio_bitrate": "音频码率 {v} kbps",

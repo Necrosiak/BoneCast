@@ -147,6 +147,8 @@ export default {
   "quality_title": "配信品質",
   "resolution": "解像度",
   "res_source": "ソース（拡大・縮小なし）",
+  "crop_16_9": "16:9 に切り抜き",
+  "crop_16_9_desc": "縦長の映像（Deck の 16:10 画面に表示された 16:9 など）の上下を同じ幅だけ切り取ります。800p は 1280×720 で配信されます。次回の配信または録画から有効",
   "fps_label": "フレーム/秒",
   "video_bitrate": "映像ビットレート {v} kbps",
   "audio_bitrate": "音声ビットレート {v} kbps",

@@ -147,6 +147,8 @@ export default {
   "quality_title": "방송 화질",
   "resolution": "해상도",
   "res_source": "원본(크기 변경 없음)",
+  "crop_16_9": "16:9로 자르기",
+  "crop_16_9_desc": "더 높은 화면(예: Deck의 16:10 화면에 표시된 16:9)의 위아래를 같은 높이만큼 잘라냅니다. 800p는 1280×720으로 송출됩니다. 다음 방송 또는 녹화부터 적용",
   "fps_label": "초당 프레임",
   "video_bitrate": "영상 비트레이트 {v} kbps",
   "audio_bitrate": "오디오 비트레이트 {v} kbps",

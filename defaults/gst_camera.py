@@ -91,6 +91,10 @@ def _arg_size(default=(1280, 720)):
 if STDOUT_MODE:
     WIDTH, HEIGHT = _arg_size()
 
+# Crop to 16:9 (`--crop-16-9`): equal top/bottom strips are removed from a
+# captured frame taller than 16:9 (1280x800 -> 1280x720) before it is scaled.
+CROP_16_9 = STDOUT_MODE and "--crop-16-9" in sys.argv
+
 # --- Écriture write() dans le loopback (remplace v4l2sink MMAP + keepalive) ---
 # v4l2loopback n'accepte qu'UN SEUL lecteur en streaming : l'ancien lecteur
 # « keepalive » occupait cette place → Discord recevait NotReadableError
@@ -768,6 +772,49 @@ def find_x_display():
     return order[0]
 
 
+def crop_16_9_margins(width, height):
+    """(top, bottom) rows to drop so a width x height frame becomes 16:9.
+    (0, 0) when the frame is already 16:9 or wider: only frames taller than
+    16:9 are cropped, and never on the left or right. The kept height is even
+    (YUY2/4:2:0); when the removed rows are odd, the bottom gets one more."""
+    if width <= 0 or height <= 0 or width * 9 >= height * 16:
+        return 0, 0
+    keep = (width * 9 // 16) & ~1
+    if keep < 2:
+        return 0, 0
+    top = (height - keep) // 2
+    return top, height - keep - top
+
+
+def follow_crop_16_9(pipe):
+    """Sets videocrop `crop` from the size of the frames entering it, and again
+    whenever that size changes (game switch). The caps event is read on the
+    cropper's sink pad before the cropper sees it, so the first frame is
+    already cropped."""
+    crop = pipe.get_by_name("crop")
+    gv = _source_video_api()
+    if crop is None or gv is None:
+        log.warning("crop to 16:9 unavailable (videocrop or GstVideo missing)")
+        return
+
+    def on_caps(_pad, info):
+        ev = info.get_event()
+        if ev is None or ev.type != Gst.EventType.CAPS:
+            return Gst.PadProbeReturn.OK
+        try:
+            vi = gv.VideoInfo.new_from_caps(ev.parse_caps())
+            width, height = vi.width, vi.height
+        except Exception:
+            return Gst.PadProbeReturn.OK
+        if width > 0 and height > 0:
+            top, bottom = crop_16_9_margins(width, height)
+            crop.set_property("top", top)
+            crop.set_property("bottom", bottom)
+            log.info(f"crop to 16:9: source {width}x{height}, top={top} bottom={bottom}")
+        return Gst.PadProbeReturn.OK
+    crop.get_static_pad("sink").add_probe(Gst.PadProbeType.EVENT_DOWNSTREAM, on_caps)
+
+
 def build_pipeline(backend, node=None, display=None):
     """backend = 'pipewire' (node gamescope) | 'ximagesrc' (X nested :1)."""
     if backend == "ximagesrc":
@@ -777,7 +824,8 @@ def build_pipeline(backend, node=None, display=None):
         src = (f"pipewiresrc path={node}" if node else "pipewiresrc") + " do-timestamp=true"
     desc = (
         f"{src.replace(' do-timestamp', ' name=capsrc do-timestamp', 1)} ! "
-        f"videoconvert name=conv ! videoscale name=scale ! videorate ! "
+        f"videoconvert name=conv ! " + ("videocrop name=crop ! " if CROP_16_9 else "")
+        + f"videoscale name=scale ! videorate ! "
         f"video/x-raw,format=YUY2,width={WIDTH},height={HEIGHT},framerate={FPS}/1 ! "
         f"appsink name=asink emit-signals=true max-buffers=4 drop=true sync=false"
     )
@@ -791,6 +839,8 @@ def build_pipeline(backend, node=None, display=None):
         el = pipe.get_by_name(name)
         if el is not None and el.find_property("n-threads") is not None:
             el.set_property("n-threads", 0)
+    if CROP_16_9:
+        follow_crop_16_9(pipe)
     return pipe
 
 
