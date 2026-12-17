@@ -11,7 +11,7 @@ import {
 type IcProps = { size?: number | string; color?: string; style?: any };
 
 const mk = (C: any) => (p: IcProps = {}) => (
-  <C size={p.size} color={p.color}
+  <C aria-hidden="true" focusable="false" size={p.size} color={p.color}
      style={{ verticalAlign: "-0.125em", flexShrink: 0, ...(p.style || {}) }} />
 );
 

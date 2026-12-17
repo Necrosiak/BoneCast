@@ -15,7 +15,7 @@ TW_SUBS = {"sub": "sub", "resub": "sub", "subgift": "gift", "submysterygift": "g
            "giftpaidupgrade": "sub", "primepaidupgrade": "sub", "anongiftpaidupgrade": "sub",
            "standardpayforward": "gift", "communitypayforward": "gift", "raid": "raid"}
 YT_COLORS = {"owner": "#ffd600", "moderator": "#5e84f1", "member": "#2ba640", "verified": "#aaaaaa"}
-DEFAULTS = {"opacity": 62, "fontSize": 13, "width": 360, "height": 460, "pos": "tr",
+DEFAULTS = {"outline": 0, "opacity": 62, "fontSize": 13, "width": 360, "height": 460, "pos": "tr",
             "badges": True, "thirdParty": True, "border": True, "lang": "en"}
 POSITIONS = ("tl", "tr", "bl", "br", "left", "right")   # left/right = barre pleine hauteur (#14)
 

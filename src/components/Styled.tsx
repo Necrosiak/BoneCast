@@ -12,6 +12,7 @@ export const ACCENT = "#5865f2";
 // Semantic section colors reused across the panel.
 export const DANGER = "#ed4245";   // stop / disconnect / logout
 export const TWITCH = "#9146ff";   // Twitch streaming
+export const TWITCH_TEXT = "#bf94ff";   // même violet, lisible en texte sur fond sombre
 export const YOUTUBE = "#ff0033";  // YouTube streaming
 export const CUSTOM = "#00b8a9";   // custom RTMP server
 export const ONLINE = "#23a55a";   // active / online

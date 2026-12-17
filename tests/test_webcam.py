@@ -41,6 +41,8 @@ class WebcamTests(unittest.TestCase):
         self.assertIn("x=18:y=18", Plugin._webcam_overlay(3, 1280, 720, "tl", 25))
         self.assertIn("x=W-w-18:y=18", Plugin._webcam_overlay(3, 1280, 720, "tr", 25))
         self.assertIn("x=18:y=H-h-18", Plugin._webcam_overlay(3, 1280, 720, "bl", 25))
+        self.assertIn("x=18:y=(H-h)/2", Plugin._webcam_overlay(3, 1280, 720, "ml", 25))
+        self.assertIn("x=W-w-18:y=(H-h)/2", Plugin._webcam_overlay(3, 1280, 720, "mr", 25))
         # unknown values fall back to bottom right, 25 %
         self.assertIn("scale=320:-2", Plugin._webcam_overlay(2, 1280, 720, "zz", 99))
         self.assertIn("x=W-w-18:y=H-h-18", Plugin._webcam_overlay(2, 1280, 720, "zz", 99))
@@ -111,20 +113,90 @@ class WebcamSettingsTests(unittest.IsolatedAsyncioTestCase):
             Plugin._stream_proc = None; Plugin._cam_zmq_port = None; Plugin._brb_on = False
 
 
-class WebcamInputTests(unittest.IsolatedAsyncioTestCase):
-    async def test_asks_the_camera_for_30_fps(self):
-        # #29: without -framerate the camera kept a 3-8 fps default.
-        class Proc:
-            async def communicate(self):
-                return b"", LISTING.encode()
-        async def fake_exec(*a, **k):
-            return Proc()
-        with patch("asyncio.create_subprocess_exec", fake_exec), \
-                patch.object(Plugin, "_input_queue", return_value=[]):
-            args = await Plugin._webcam_input("/dev/video9", 480)
+relay = module._load_overlay_module("cam_relay")
+
+
+class WebcamRelayTests(unittest.TestCase):
+    """#29: the camera is read by a relay that survives a USB drop."""
+
+    def test_asks_the_camera_for_30_fps(self):
+        # without -framerate the camera kept a 3-8 fps default
+        args = relay.capture_args("/dev/video9", "mjpeg", (1280, 720), (480, 270))
         self.assertEqual(args[args.index("-framerate") + 1], "30")
         self.assertLess(args.index("-framerate"), args.index("-i"))
         self.assertEqual(args[args.index("-video_size") + 1], "1280x720")
+
+    def test_output_size_is_even_and_keeps_proportions(self):
+        self.assertEqual(Plugin._webcam_out_size(("mjpeg", (1280, 720)), 1920, 25), (480, 270))
+        self.assertEqual(Plugin._webcam_out_size(("mjpeg", (640, 480)), 1280, 15), (192, 144))
+        for size in Plugin._WEBCAM_SIZES:
+            w, h = Plugin._webcam_out_size(("mjpeg", (1280, 720)), 1366, size)
+            self.assertEqual((w % 2, h % 2), (0, 0))
+
+    def test_same_camera_preferred_under_its_new_name(self):
+        import os, tempfile
+        with tempfile.TemporaryDirectory() as d:
+            for n, name, idx in (("video0", "OBS Virtual Camera", 0), ("video1", "Other", 0),
+                                 ("video2", "Web Camera", 1), ("video3", "Web Camera", 0)):
+                os.mkdir(f"{d}/{n}")
+                Path(f"{d}/{n}/name").write_text(name)
+                Path(f"{d}/{n}/index").write_text(str(idx))
+            with patch.object(relay.os.path, "exists", return_value=True), \
+                    patch.object(relay.os, "access", return_value=True):
+                self.assertEqual(relay.find_webcam("Web Camera", d)["dev"], "/dev/video3")
+                self.assertEqual(relay.find_webcam("Gone", d)["dev"], "/dev/video1")
+                self.assertEqual(relay.find_webcam("", d)["dev"], "/dev/video1")
+
+    @unittest.skipUnless(sys.platform == "linux", "select on pipes")
+    def test_frames_keep_coming_when_the_camera_drops_and_returns(self):
+        import os, threading, time
+        size = (4, 2)                                    # 16 bytes a frame
+        child = "import sys,time\nfor _ in range(10): sys.stdout.buffer.write(b'%s'*16); sys.stdout.flush(); time.sleep(.02)"
+        colors = iter("ABCDEFGH")
+        said = []
+        with patch.object(relay, "capture_args",
+                          side_effect=lambda *a: [sys.executable, "-c", child % next(colors)]), \
+                patch.object(relay, "find_webcam", return_value={"dev": "/dev/video1", "name": "Cam"}), \
+                patch.object(relay, "probe", return_value=("mjpeg", (4, 2))), \
+                patch.object(relay, "RETRY_S", 0.2), \
+                patch.object(relay.Relay, "stop", lambda *a: None):
+            r = relay.Relay(size, {"dev": "/dev/video0", "name": "Cam"}, ("mjpeg", (4, 2)), said.append)
+            rfd, wfd = os.pipe()
+            t = threading.Thread(target=r.run, args=(wfd,), daemon=True)
+            t.start()
+            got, worst, last, end = b"", 0.0, None, time.monotonic() + 8
+            while not (b"B" in got) and time.monotonic() < end:
+                got += os.read(rfd, 16)
+                now = time.monotonic()
+                worst = max(worst, now - (last or now))
+                last = now
+            os.close(rfd)
+            t.join(2)
+            os.close(wfd)
+        self.assertIn(b"A" * 16, got)
+        self.assertIn(b"B" * 16, got)
+        self.assertEqual(said[:2], ["@ready", "@lost"])
+        self.assertTrue(said[2].startswith("@back Cam"), said)
+        self.assertLess(worst, 0.3)                      # the live never waits
+
+
+class WebcamLostTests(unittest.IsolatedAsyncioTestCase):
+    async def test_a_lost_camera_stays_hidden(self):
+        class P:  returncode = None
+        sent = []
+
+        async def zmq(port, text):
+            sent.append(text)
+            return "0 Success"
+        Plugin._stream_proc = P(); Plugin._cam_zmq_port = 5555; Plugin._cam_lost = True
+        try:
+            with patch.object(Plugin, "_zmq_request", side_effect=zmq):
+                await Plugin._webcam_show(True)
+                Plugin._cam_lost = False
+                await Plugin._webcam_show(True)
+        finally:
+            Plugin._stream_proc = None; Plugin._cam_zmq_port = None; Plugin._cam_lost = False
+        self.assertEqual(sent, ["overlay@bccam enable 0", "overlay@bccam enable 1"])
 
 
 if __name__ == "__main__":

@@ -463,6 +463,7 @@ class CairoChat:
         return True
 
     def _draw_lines(self, cr, lines, x0, y, alpha):
+        outline = max(0, min(4, int(self.cfg.get("outline") or 0)))
         for lh, items in lines:
             for x, kind, data in items:
                 if kind == "i":
@@ -477,9 +478,17 @@ class CairoChat:
                     lay, color = data
                     _, th = lay.get_pixel_size()
                     ty = y + (lh - th) / 2
-                    cr.move_to(x0 + x, ty + 1)            # ombre portée
-                    cr.set_source_rgba(0, 0, 0, 0.6 * alpha)
-                    PangoCairo.show_layout(cr, lay)
+                    if outline:                           # #23 : contour au choix
+                        cr.move_to(x0 + x, ty)
+                        PangoCairo.layout_path(cr, lay)
+                        cr.set_source_rgba(0, 0, 0, 0.95 * alpha)
+                        cr.set_line_width(2 * outline)    # la moitié est sous la lettre
+                        cr.set_line_join(cairo.LINE_JOIN_ROUND)
+                        cr.stroke()
+                    else:
+                        cr.move_to(x0 + x, ty + 1)        # ombre portée
+                        cr.set_source_rgba(0, 0, 0, 0.6 * alpha)
+                        PangoCairo.show_layout(cr, lay)
                     cr.move_to(x0 + x, ty)
                     rgba = color if color else (1, 1, 1)
                     cr.set_source_rgba(*rgba[:3], (rgba[3] if len(rgba) > 3 else 1) * alpha)

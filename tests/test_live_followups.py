@@ -331,7 +331,8 @@ class StreamTimingTests(unittest.TestCase):
                 settings = {**Plugin._STREAM_DEFAULTS, "encoder": "software", "mic": mic, "discord_audio": discord}
                 stack.enter_context(mock.patch.object(Plugin, "_shared_stream", return_value=settings))
                 stack.enter_context(mock.patch.object(Plugin, "_steamcord_present", return_value=discord))
-                stack.enter_context(mock.patch.object(Plugin, "_audio_bridge_start", mock.AsyncMock(return_value="discord.monitor")))
+                stack.enter_context(mock.patch.object(Plugin, "_audio_bridge_start", mock.AsyncMock(
+                    return_value={"game": "game.monitor", "discord": "discord.monitor"})))
                 stack.enter_context(mock.patch("asyncio.sleep", mock.AsyncMock()))
                 stack.enter_context(mock.patch.object(Plugin, "_new_record_path", return_value="/tmp/not-created.mkv"))
                 stack.enter_context(mock.patch.object(Plugin, "_stream_proc", None))

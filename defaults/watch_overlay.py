@@ -783,7 +783,7 @@ class CamPreview:
         m = max(4, int(self.sh * 0.025))
         pos = self.state.get("pos", "br")
         x = m if pos.endswith("l") else self.sw - dw - m
-        y = m if pos.startswith("t") else self.sh - dh - m
+        y = {"t": m, "m": (self.sh - dh) // 2}.get(pos[:1], self.sh - dh - m)
         return x, y, dw, dh
 
     def on_draw(self, _w, cr):

@@ -49,7 +49,7 @@ export function statusCells(s: any, h: any, c: any): { stream: StatusCell; dot: 
     : audio?.mic?.attached === false ? { key: "health_sound_none", level: "bad" }
     : { key: "status_capturing", level: "ok" };
   const cam: StatusCell = !c?.settings?.on ? { key: "status_unused", level: "off" }
-    : !c.live ? { key: "health_sound_none", level: "bad" }
+    : !c.live || c.lost ? { key: "health_sound_none", level: "bad" }
     : s.brb ? { key: "status_hidden", level: "warn" }
     : { key: "status_capturing", level: "ok" };
   return {
