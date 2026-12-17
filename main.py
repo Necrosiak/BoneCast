@@ -2,6 +2,7 @@
 Incrément 1 : login, titre, catégorie, overlay. Le streaming RTMP arrive à l'incrément 2.
 Config PAR COMPTE Steam : ~/.config/bonecast-<accountid>.json (tokens = secrets, chmod 600)."""
 import os
+import shutil
 import sys
 from json import load, dump, dumps as json_dumps
 from pathlib import Path
@@ -100,6 +101,11 @@ def _load_overlay_module(name):
             _overlay_mods[name] = mod
             return mod
     raise FileNotFoundError(f"{name}.py")
+
+
+def _load_audio_split():
+    """Séparation du son du jeu et de Discord."""
+    return _load_overlay_module("audio_split")
 
 
 def _load_alert_feed():
@@ -208,14 +214,14 @@ class Plugin:
     _TWITCH_INGEST = "rtmp://ingest.global-contribute.live-video.net/app"
     _OVERLAY_DEFAULTS = {"opacity": 62, "fontSize": 13, "width": 360,
                          "height": 460, "pos": "tr", "badges": True, "thirdParty": True,
-                         "withLive": False, "border": True}
+                         "withLive": False, "border": True, "outline": 0}
     _OVERLAY_POS = ("tl", "tr", "bl", "br", "left", "right")   # left/right = barre (#14)
     _UI_LOCALES = ("en", "fr", "de", "es", "it", "pt", "nl", "pl", "ru", "zh-CN", "zh-TW", "ja", "ko")
     _WATCH_DEFAULTS = {"streams": [], "layout": "corner_br", "scale": 1.0,
                        "opacity": 0.5, "max_fps": 30, "audio": "", "volume": 1.0}
     # ── Réglages du stream (par compte Steam) ────────────────────────────────
     _RES_PRESETS = {"720p": (1280, 720), "800p": (1280, 800),
-                    "1080p": (1920, 1080), "source": (0, 0)}
+                    "900p": (1600, 900), "1080p": (1920, 1080), "source": (0, 0)}
     _STREAM_DEFAULTS = {"resolution": "720p", "fps": 30, "bitrate": 4500,
                         "audio_bitrate": 160, "keyframe": 2,
                         "encoder": "auto", "mic": False, "discord_audio": False,
@@ -224,6 +230,8 @@ class Plugin:
                         # réduction du bruit du micro (au démarrage du live).
                         "vol_game": 100, "vol_mic": 100, "vol_discord": 100,
                         "mic_denoise": "off",
+                        # #33 : micro et sortie à diffuser ("" = automatique).
+                        "mic_device": "", "game_device": "",
                         "crop_16_9": False}
     _MIX_KEYS = {"vol_game": "game", "vol_mic": "mic", "vol_discord": "discord"}
     # Mesuré le 01/12 (bruit rose -60 dB) : léger -13 dB, fort -22 dB de bruit,
@@ -233,8 +241,10 @@ class Plugin:
                 "strong": "highpass=f=80,afftdn=nr=20:nf=-45"}
     # Webcam : réglage de l'appareil, commun à Twitch, YouTube et RTMP.
     _WEBCAM_DEFAULTS = {"on": False, "pos": "br", "size": 25,
-                        "preview": True, "opacity": 0.8}
-    _WEBCAM_POS = ("tl", "tr", "bl", "br")
+                        "preview": True, "opacity": 0.8,
+                        # #24 : bascule webcam plein écran / jeu pendant le live
+                        "full": False, "full_start": False, "full_buttons": []}
+    _WEBCAM_POS = ("tl", "tr", "ml", "mr", "bl", "br")
     _WEBCAM_SIZES = (15, 20, 25, 33)
     # Effort de l'encodeur LOGICIEL (x264) : moins d'effort = moins de CPU (le jeu
     # garde ses images sur un Deck), plus d'effort = image plus nette au même débit.
@@ -253,6 +263,12 @@ class Plugin:
     _brb_restore_mic = False                   # micro auto-muté par le BRB → à rétablir
     _record_path = None                        # fichier mkv du live/enregistrement courant
     _cam_zmq_port = None                       # commande ffmpeg (zmq) de la webcam incrustée
+    _cam_relay = None                          # processus qui lit la webcam (cam_relay.py, #29)
+    _cam_lost = False                          # webcam débranchée pendant le live
+    _cam_full = None                           # #24 : webcam en plein écran à l'antenne
+    _cam_full_w = None                         # (largeur en coin, largeur plein écran) ou None
+    _cam_full_busy = False
+    _last_cam = None                           # dernière bascule par raccourci
     _cam_preview_proc = None                   # aperçu de la webcam à l'écran (cam_preview.py)
     _cam_preview_size = None                   # taille des images d'aperçu écrites par ffmpeg
     _record_only = False                       # session sans RTMP (enregistrement seul)
@@ -260,18 +276,17 @@ class Plugin:
     # #30 : raccourci manette du clip (lecteur actif seulement en live Twitch)
     _pad_watcher = None
     _pad_rescan_task = None
-    _pad_buttons = ()
-    _pad_combo = False
-    _pad_hold = None
+    _pad_chords = {}                           # {"clip": (boutons…), "cam": (boutons…)}
+    _pad_active = frozenset()                  # raccourcis dont tous les boutons sont tenus
+    _pad_holds = {}                            # raccourci -> minuterie d'appui
     _pad_last_fire = 0.0
     _last_clip = None
     _CLIP_HOLD_S = 0.5                         # appui tenu : pas de clip par erreur
     _CLIP_COOLDOWN_S = 10                      # un clip à la fois
     # ── Pont audio Discord (activable si Steamcord présent) ───────────────────
-    _DISCORD_SINK = "bonecast_discord"         # sink dédié à la voix Discord
-    _ba_modules = []                           # modules pactl chargés (null-sink+loopback)
-    _ba_watch = None                           # tâche watcher (re-déplace Vesktop)
-    _ba_real_sink = None                       # vraie sortie (l'user entend Discord)
+    _DISCORD_SINK = "bonecast_discord"         # sortie virtuelle : voix Discord
+    _GAME_SINK = "bonecast_game"               # sortie virtuelle : tout le reste
+    _ba_watch = None                           # tâche qui relie les nouveaux programmes
 
     # ── Config par compte Steam ─────────────────────────────────────────────
     @classmethod
@@ -1286,9 +1301,8 @@ class Plugin:
                     or not all(isinstance(b, int) for b in raw):
                 return {"ok": False, "error": "invalid"}
             buttons = sorted(set(raw))
-            supported = _load_overlay_module("pad_watch").HID_SUPPORTED_BUTTONS
-            if any(b not in supported for b in buttons):
-                return {"ok": False, "error": "unsupported"}
+            if err := cls._chord_error(buttons, cls._webcam_cfg(cfg)["full_buttons"]):
+                return {"ok": False, "error": err}
             sc = {"enabled": bool(buttons), "buttons": buttons}
         if settings.get("enabled") is not None:
             sc["enabled"] = bool(settings["enabled"]) and bool(sc["buttons"])
@@ -1297,26 +1311,43 @@ class Plugin:
         cls._pad_refresh()
         return {"ok": True, "clip_shortcut": sc}
 
+    @staticmethod
+    def _chord_error(buttons, other):
+        """Un raccourci lisible en jeu, différent de l'autre."""
+        supported = _load_overlay_module("pad_watch").HID_SUPPORTED_BUTTONS
+        if any(b not in supported for b in buttons):
+            return "unsupported"
+        return "taken" if buttons and buttons == sorted(other) else ""
+
     @classmethod
     def _pad_wanted(cls):
+        """Raccourcis utiles maintenant : le clip en live Twitch, la webcam
+        plein écran (#24) dès qu'elle est dans le live ou l'enregistrement."""
         p = cls._stream_proc
-        return (p is not None and p.returncode is None and not cls._record_only
-                and cls._stream_platform == "twitch")
+        if p is None or p.returncode is not None:
+            return {}
+        cfg, chords = cls._load_cfg(), {}
+        sc = cls._clip_shortcut_cfg(cfg)
+        if sc["enabled"] and not cls._record_only and cls._stream_platform == "twitch":
+            chords["clip"] = tuple(sc["buttons"])
+        cam = cls._webcam_cfg(cfg)["full_buttons"]
+        if cam and cls._cam_full_w:
+            chords["cam"] = tuple(cam)
+        return chords
 
     @classmethod
     def _pad_refresh(cls):
-        """Lecteur de manette ouvert seulement pendant un live Twitch avec un
-        raccourci réglé : rien n'est lu le reste du temps."""
-        sc = cls._clip_shortcut_cfg()
-        want = cls._pad_wanted() and sc["enabled"]
-        cls._pad_buttons = tuple(sc["buttons"]) if want else ()
+        """Lecteur de manette ouvert seulement pendant un live avec un raccourci
+        réglé : rien n'est lu le reste du temps."""
+        want = cls._pad_wanted()
         cls._pad_cancel_hold()
-        cls._pad_combo = False
+        cls._pad_chords = want
+        cls._pad_active = frozenset()
         if not want:
             if cls._pad_watcher is not None:
                 cls._pad_watcher.close()
                 cls._pad_watcher = None
-                logger.info("[clip] raccourci manette : lecture arrêtée")
+                logger.info("[pad] raccourcis manette : lecture arrêtée")
             if cls._pad_rescan_task is not None:
                 cls._pad_rescan_task.cancel()
                 cls._pad_rescan_task = None
@@ -1327,12 +1358,12 @@ class Plugin:
                 pw = _load_overlay_module("pad_watch")
                 cls._pad_watcher = pw.HidControllerWatcher(
                     get_running_loop(), cls._on_pad_change, log=logger.info)
-                logger.info("[clip] raccourci manette : lecture démarrée")
+                logger.info("[pad] raccourcis manette : lecture démarrée")
             cls._pad_watcher.rescan()
             if cls._pad_rescan_task is None:
                 cls._pad_rescan_task = create_task(cls._pad_rescan_loop())
         except Exception as e:
-            logger.warning(f"[clip] raccourci manette indisponible : {e!r}")
+            logger.warning(f"[pad] raccourcis manette indisponibles : {e!r}")
 
     @classmethod
     async def _pad_rescan_loop(cls):
@@ -1349,26 +1380,31 @@ class Plugin:
                 cls._pad_rescan_task = None
 
     @classmethod
-    def _pad_cancel_hold(cls):
-        if cls._pad_hold is not None:
-            cls._pad_hold.cancel()
-            cls._pad_hold = None
+    def _pad_cancel_hold(cls, *names):
+        for name in names or tuple(cls._pad_holds):
+            if h := cls._pad_holds.pop(name, None):
+                h.cancel()
 
     @classmethod
     def _on_pad_change(cls, held):
         """Appelé par le lecteur à chaque changement des boutons tenus."""
-        b = cls._pad_buttons
-        active = bool(b) and all(x in held for x in b)
-        if active and not cls._pad_combo:
-            from asyncio import get_running_loop
-            cls._pad_hold = get_running_loop().call_later(cls._CLIP_HOLD_S, cls._pad_fire)
-        elif not active and cls._pad_combo:
-            cls._pad_cancel_hold()
-        cls._pad_combo = active
+        from asyncio import get_running_loop
+        active = frozenset(n for n, b in cls._pad_chords.items() if all(x in held for x in b))
+        # Un raccourci contenu dans un autre (L4 et L4 + R4) : le plus long gagne.
+        active = frozenset(n for n in active if not any(
+            set(cls._pad_chords[n]) < set(cls._pad_chords[m]) for m in active))
+        cls._pad_cancel_hold(*(cls._pad_active - active) or ("",))
+        for name in active - cls._pad_active:
+            cls._pad_holds[name] = get_running_loop().call_later(
+                cls._CLIP_HOLD_S, cls._pad_fire, name)
+        cls._pad_active = active
 
     @classmethod
-    def _pad_fire(cls):
-        cls._pad_hold = None
+    def _pad_fire(cls, name="clip"):
+        cls._pad_holds.pop(name, None)
+        if name == "cam":
+            create_task(cls._cam_full_by_shortcut())
+            return
         now = time()
         if now - cls._pad_last_fire < cls._CLIP_COOLDOWN_S:
             logger.info("[clip] raccourci ignoré : clip déjà demandé il y a moins de 10 s")
@@ -1456,6 +1492,10 @@ class Plugin:
                 ov["opacity"] = max(0, min(95, int(ov["opacity"])))
             except (TypeError, ValueError):
                 ov["opacity"] = cls._OVERLAY_DEFAULTS["opacity"]
+            try:
+                ov["outline"] = max(0, min(4, int(ov["outline"])))
+            except (TypeError, ValueError):
+                ov["outline"] = 0
             holder["overlay"] = ov
             cls._save_cfg(cfg)
             cls._write_overlay_state(cfg, platform)   # poll live par chat.html
@@ -1800,32 +1840,170 @@ class Plugin:
         except Exception:
             return ""
 
+    # ── Micro et sortie à diffuser (BoneCast #33, th3tricster) ───────────────
+    @staticmethod
+    def _parse_devices(text):
+        """`pactl list sinks|sources` (texte) → [(nom, description)]. Le format
+        JSON de pactl vide les descriptions accentuées (« (null) », 17/12)."""
+        out, name = [], None
+        for line in text.splitlines():
+            key, sep, val = line.strip().partition(": ")
+            if not sep or not line.startswith("\t") or line.startswith("\t\t"):
+                continue
+            if key == "Name":
+                name = val.strip()
+            elif key == "Description" and name:
+                desc = val.strip()
+                out.append((name, desc if desc and desc != "(null)" else name))
+                name = None
+        return out
+
     @classmethod
-    async def _default_monitor(cls):
-        """Nom PulseAudio du monitor du sink par défaut (= son du jeu)."""
+    async def _audio_devices(cls, kind):
+        """Micros (« sources ») ou sorties (« sinks ») qu'on peut choisir."""
+        ok = cls._is_real_mic if kind == "sources" else cls._is_real_sink
+        try:
+            return [d for d in cls._parse_devices(await cls._pactl("list", kind)) if ok(d[0])]
+        except Exception as e:
+            logger.warning(f"[audio] liste des appareils : {e!r}")
+            return []
+
+    @staticmethod
+    def _is_real_sink(name):
+        return bool(name) and not name.startswith(("steamcord_", "bonecast_"))
+
+    @classmethod
+    async def _default_monitor(cls, choice=""):
+        """Moniteur de la sortie choisie si elle est branchée, sinon de la
+        sortie par défaut (= son du jeu)."""
+        if choice:
+            if any(n == choice for n, _ in await cls._audio_devices("sinks")):
+                return f"{choice}.monitor"
+            logger.warning(f"[audio] sortie choisie absente ({choice}) → sortie par défaut")
         sink = await cls._pactl_default("get-default-sink")
         return f"{sink}.monitor" if sink else "@DEFAULT_MONITOR@"
 
     @classmethod
-    async def _default_source(cls):
-        """Source micro de l'option « ajouter le micro » : celle par défaut, sauf
-        si c'est une source virtuelle (micro muet de Steamcord pendant un Go Live,
-        monitor…) : on prend alors le vrai micro branché."""
+    async def _default_source(cls, choice=""):
+        """Source micro de l'option « ajouter le micro » : celle choisie si elle
+        est branchée, sinon celle par défaut, sauf si c'est une source virtuelle
+        (micro muet de Steamcord pendant un Go Live, monitor…) : on prend alors
+        le vrai micro branché."""
+        names = [n for n, _ in await cls._audio_devices("sources")]
+        if choice:
+            if choice in names:
+                return choice
+            logger.warning(f"[mic] micro choisi absent ({choice}) → micro automatique")
         default = await cls._pactl_default("get-default-source")
-        from asyncio import create_subprocess_exec
-        from subprocess import PIPE, DEVNULL
-        names = []
-        try:
-            p = await create_subprocess_exec(
-                "pactl", "list", "short", "sources", stdout=PIPE, stderr=DEVNULL, env=bcenv.user_env())
-            out, _ = await p.communicate()
-            names = [l.split("\t")[1] for l in out.decode().splitlines() if l.count("\t") >= 1]
-        except Exception:
-            pass
         mic = cls._pick_mic(default, names)
         if mic and mic != default:
             logger.info(f"[mic] source par défaut virtuelle ({default}) → micro réel {mic}")
-        return mic or default or "@DEFAULT_SOURCE@"
+        elif not mic:
+            # Pas de vrai micro : capter le moniteur doublerait le son du jeu.
+            logger.warning(f"[mic] aucun micro branché (défaut : {default or 'aucun'})")
+        return mic or ""
+
+    @classmethod
+    async def get_audio_devices(cls):
+        """Appareils proposés dans le menu, et ceux que « automatique » prendrait."""
+        mics = await cls._audio_devices("sources")
+        outs = await cls._audio_devices("sinks")
+        auto = cls._pick_mic(await cls._pactl_default("get-default-source"), [n for n, _ in mics])
+        sink = await cls._pactl_default("get-default-sink")
+        return {"mics": [{"id": n, "name": d} for n, d in mics],
+                "outputs": [{"id": n, "name": d} for n, d in outs],
+                "auto_mic": dict(mics).get(auto, ""), "auto_output": dict(outs).get(sink, "")}
+
+    # Test du micro (#33) : on parle, puis on s'entend. Le son reste en mémoire,
+    # rien n'est écrit sur le disque.
+    _MIC_TEST_S = 4
+    _MIC_TEST_RATE = 48000
+    _mic_test_pcm = None
+    _mic_test_busy = False
+
+    @staticmethod
+    def _mic_verdict(db):
+        """Crête en dBFS → « none », « low », « ok » ou « high »."""
+        return "none" if db is None or db < -55 else "low" if db < -24 else "high" if db > -1 else "ok"
+
+    @staticmethod
+    def _peak_db(data):
+        from array import array
+        from math import log10
+        samples = array("h")
+        samples.frombytes(data[: len(data) // 2 * 2])
+        if not samples:
+            return None
+        peak = max(max(samples), -min(samples)) / 32768.0
+        return -90.0 if peak <= 0 else max(-90.0, 20.0 * log10(peak))
+
+    @classmethod
+    async def mic_test_record(cls):
+        """Enregistre quelques secondes du micro du live, avec sa réduction de
+        bruit et son volume. Refusé pendant un live : la réécoute y passerait."""
+        from asyncio import create_subprocess_exec, wait_for
+        from subprocess import PIPE, DEVNULL
+        if cls._stream_proc is not None and cls._stream_proc.returncode is None:
+            return {"ok": False, "error": "live"}
+        if cls._mic_test_busy:
+            return {"ok": False, "error": "busy"}
+        cls._mic_test_busy = True
+        cls._mic_test_pcm = p = None
+        try:
+            st = cls._shared_stream(cls._load_cfg())
+            src = await cls._default_source(st.get("mic_device"))
+            if not cls._is_real_mic(src):
+                return {"ok": False, "error": "no_mic"}
+            # PulseAudio applique un volume cubique : 50 % = un huitième.
+            vol = (max(0, min(150, int(st.get("vol_mic", 100)))) / 100) ** 3
+            chain = [f for f in (cls._DENOISE.get(st.get("mic_denoise")), f"volume={vol:.4f}") if f]
+            p = await create_subprocess_exec(
+                "ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", *cls._PULSE_IN,
+                "-i", src, "-t", str(cls._MIC_TEST_S), "-af", ",".join(chain),
+                "-ac", "1", "-ar", str(cls._MIC_TEST_RATE), "-f", "s16le", "pipe:1",
+                stdout=PIPE, stderr=DEVNULL, env=bcenv.user_env())
+            data, _ = await wait_for(p.communicate(), cls._MIC_TEST_S + 6)
+            db = cls._peak_db(data)
+            if db is None:
+                return {"ok": False, "error": "no_sound"}
+            cls._mic_test_pcm = data
+            name = dict(await cls._audio_devices("sources")).get(src, src)
+            return {"ok": True, "device": name, "level_db": round(db, 1),
+                    "verdict": cls._mic_verdict(db)}
+        except Exception as e:
+            logger.warning(f"[mic] test : {e!r}")
+            return {"ok": False, "error": "failed"}
+        finally:
+            if p is not None and p.returncode is None:
+                p.kill()
+                await p.wait()
+            cls._mic_test_busy = False
+
+    @classmethod
+    async def mic_test_play(cls):
+        """Fait réentendre le test sur la sortie par défaut, puis l'oublie."""
+        from asyncio import create_subprocess_exec, wait_for
+        from subprocess import PIPE, DEVNULL
+        data, cls._mic_test_pcm = cls._mic_test_pcm, None
+        if not data or (cls._stream_proc is not None and cls._stream_proc.returncode is None):
+            return {"ok": False}
+        p = None
+        try:
+            # --volume : sans lui, le système redonne à pacat son dernier volume
+            # mémorisé, parfois 0 % (constaté le 17/12).
+            p = await create_subprocess_exec(
+                "pacat", "--playback", "--volume=65536", "--client-name=BoneCast", "--raw",
+                "--format=s16le", f"--rate={cls._MIC_TEST_RATE}", "--channels=1",
+                stdin=PIPE, stdout=DEVNULL, stderr=DEVNULL, env=bcenv.user_env())
+            await wait_for(p.communicate(data), cls._MIC_TEST_S + 6)
+            return {"ok": p.returncode == 0}
+        except Exception as e:
+            logger.warning(f"[mic] réécoute : {e!r}")
+            return {"ok": False}
+        finally:
+            if p is not None and p.returncode is None:
+                p.kill()
+                await p.wait()
 
     @staticmethod
     def _is_real_mic(name):
@@ -2026,6 +2204,7 @@ class Plugin:
         cfg = cls._load_cfg()
         holder = cfg
         st = cls._shared_stream(cfg)
+        old_mic = st.get("mic_device")
         if isinstance(settings, dict):
             for k in cls._STREAM_DEFAULTS:
                 if settings.get(k) is not None:
@@ -2044,41 +2223,32 @@ class Plugin:
                 and cls._mic_active and cls._stream_proc is not None \
                 and cls._stream_proc.returncode is None:
             await cls.set_mic_mute(not settings["mic"])
+        # #33 : autre micro choisi pendant le live = changé tout de suite. La
+        # sortie du jeu, elle, attend le prochain live : PipeWire ne déplace pas
+        # toujours la capture d'un moniteur (mesuré le 17/12).
+        if st.get("mic_device") != old_mic and cls._mic_so_idx is not None:
+            src = await cls._default_source(st.get("mic_device"))
+            if src:
+                await cls._pactl("move-source-output", str(cls._mic_so_idx), src)
+                logger.info(f"[mic] micro changé pendant le live → {src}")
         return {"ok": True, "stream": st}
 
     # ── Pont audio Discord ───────────────────────────────────────────────────
-    # Sur un système à sink unique, jeu ET Discord jouent sur la même sortie →
-    # impossible de les séparer via le monitor. On isole donc Vesktop dans un
-    # null-sink `bonecast_discord` (+ loopback vers la vraie sortie pour que
-    # l'user entende toujours Discord) → le sink par défaut ne contient plus que
-    # le jeu. Le stream capture le jeu seul, et ajoute le monitor Discord en
-    # amix seulement si la case « son Discord » est cochée.
+    # Jeu et Discord jouent sur la même sortie : son moniteur contient les deux.
+    # On relie donc chaque programme, en plus de sa sortie habituelle, à une
+    # sortie virtuelle muette : `bonecast_discord` pour Vesktop, `bonecast_game`
+    # pour le reste. Le live capte la 2e, et la 1re seulement si la case « son
+    # Discord » est cochée. Rien n'est déplacé (voir audio_split.py).
     @classmethod
     async def _pactl(cls, *args, want_json=False):
         from asyncio import create_subprocess_exec
         from subprocess import PIPE, DEVNULL
         pre = ("-f", "json") if want_json else ()
         p = await create_subprocess_exec(
-            "pactl", *pre, *args, stdout=PIPE, stderr=DEVNULL, env=bcenv.user_env())
+            "pactl", *pre, *args, stdout=PIPE, stderr=DEVNULL,
+            env={**bcenv.user_env(), "LC_ALL": "C.UTF-8"})   # libellés anglais, accents gardés
         out, _ = await p.communicate()
-        return out.decode()
-
-    @staticmethod
-    def _is_vesktop_stream(s):
-        props = s.get("properties", {}) or {}
-        blob = " ".join(str(v) for v in props.values()).lower()
-        return ("vesktop" in blob) or ("discord" in blob) or ("electron" in blob)
-
-    @classmethod
-    async def _sink_index(cls, name):
-        from json import loads
-        try:
-            for s in loads(await cls._pactl("list", "sinks", want_json=True) or "[]"):
-                if s.get("name") == name:
-                    return s.get("index")
-        except Exception:
-            pass
-        return None
+        return out.decode("utf-8", "replace")
 
     @classmethod
     async def _source_index(cls, name):
@@ -2092,79 +2262,96 @@ class Plugin:
         return None
 
     @classmethod
-    async def _move_vesktop(cls, target):
-        """Déplace les flux Vesktop vers `target`, mais SEULEMENT ceux qui n'y sont
-        pas déjà (un move idempotent toutes les 4 s glitcherait l'audio Discord)."""
-        from json import loads
-        try:
-            tgt_idx = await cls._sink_index(target)
-            for si in loads(await cls._pactl("list", "sink-inputs", want_json=True) or "[]"):
-                if cls._is_vesktop_stream(si) and si.get("sink") != tgt_idx:
-                    await cls._pactl("move-sink-input", str(si.get("index")), target)
-        except Exception as e:
-            logger.warning(f"[audio] move vesktop → {target}: {e!r}")
-
-    @classmethod
     async def _audio_bridge_cleanup(cls):
         """Décharge tout résidu de pont (survit à un restart plugin_loader).
         NB : `pactl list modules -f json` n'a pas d'index fiable → format court."""
         try:
             out = await cls._pactl("list", "short", "modules")
             for line in out.splitlines():
-                if cls._DISCORD_SINK in line:
+                if cls._DISCORD_SINK in line or cls._GAME_SINK in line:
                     idx = line.split("\t", 1)[0].strip()
                     if idx.isdigit():
                         await cls._pactl("unload-module", idx)
         except Exception:
             pass
-        cls._ba_modules = []
 
     @classmethod
-    async def _audio_bridge_start(cls):
-        """Isole Vesktop dans bonecast_discord ; renvoie le monitor Discord."""
+    async def _pw_run(cls, *args):
+        """Commande PipeWire bornée à 4 s : un pw-dump peut rester pendu, et il
+        bloque alors tous les suivants (mesuré dans Steamcord)."""
+        from asyncio import create_subprocess_exec, wait_for
+        from subprocess import PIPE, DEVNULL
+        p = await create_subprocess_exec(*args, stdout=PIPE, stderr=DEVNULL, env=bcenv.user_env())
+        try:
+            out, _ = await wait_for(p.communicate(), 4)
+            return p.returncode, out
+        finally:
+            if p.returncode is None:
+                p.kill()
+                await p.wait()
+
+    @classmethod
+    async def _audio_bridge_sync(cls, only_sink=""):
+        """Pose les liens manquants, retire ceux qui n'ont plus lieu d'être.
+        False si les sorties virtuelles ne sont pas (ou plus) là."""
+        from json import loads
+        _, out = await cls._pw_run("pw-dump")
+        res = _load_audio_split().plan(loads(out.decode("utf-8", "replace") or "[]"),
+                                       cls._GAME_SINK, cls._DISCORD_SINK, only_sink)
+        if res is None:
+            return False
+        wanted, have = res
+        for o, i in sorted(wanted - have):
+            await cls._pw_run("pw-link", str(o), str(i))
+        for o, i in sorted(have - wanted):
+            await cls._pw_run("pw-link", "-d", str(o), str(i))
+        return True
+
+    @classmethod
+    async def _audio_bridge_start(cls, only_sink=""):
+        """Sépare le jeu de Discord ; renvoie leurs deux moniteurs, ou None si ce
+        système ne le permet pas (le live capte alors la sortie entière)."""
         from asyncio import create_task, sleep
-        cls._ba_real_sink = (await cls._pactl("get-default-sink")).strip()
-        await cls._audio_bridge_cleanup()
-        m1 = (await cls._pactl("load-module", "module-null-sink",
-              f"sink_name={cls._DISCORD_SINK}",
-              "sink_properties=device.description=BoneCast-Discord")).strip()
-        # ⚠️ « source=<sink>.monitor » seul NE SUFFIT PAS : WirePlumber voit une
-        # cible de type sortie pour un flux de capture et se rabat sur le monitor
-        # de la sortie PAR DÉFAUT = le casque → casque renvoyé dans le casque avec
-        # 60 ms de retard = écho infini pendant tout le live (mesuré 01/10,
-        # pw-link). stream.capture.sink + dont_move = le bon monitor, et jamais
-        # de repli sur un autre.
-        m2 = (await cls._pactl("load-module", "module-loopback",
-              f"source={cls._DISCORD_SINK}.monitor", "source_dont_move=true",
-              "source_input_properties=stream.capture.sink=true",
-              f"sink={cls._ba_real_sink}", "latency_msec=60")).strip()
-        cls._ba_modules = [m for m in (m1, m2) if m.isdigit()]
-        await cls._move_vesktop(cls._DISCORD_SINK)
+        await cls._audio_bridge_stop()
+        if not shutil.which("pw-dump") or not shutil.which("pw-link"):
+            logger.warning("[audio] pw-dump ou pw-link absent → Discord reste mêlé au son du jeu")
+            return None
+        for name, desc in ((cls._GAME_SINK, "BoneCast-Game"), (cls._DISCORD_SINK, "BoneCast-Discord")):
+            await cls._pactl("load-module", "module-null-sink", f"sink_name={name}",
+                             f"sink_properties=device.description={desc}")
+        for _ in range(10):                      # les ports arrivent juste après le module
+            if await cls._audio_bridge_sync(only_sink):
+                break
+            await sleep(0.2)
+        else:
+            logger.warning("[audio] sorties virtuelles introuvables → Discord reste mêlé au son du jeu")
+            await cls._audio_bridge_cleanup()
+            return None
 
         async def _watch():
+            # Un programme lancé pendant le live doit s'entendre vite : liste des
+            # flux (légère) chaque seconde, état complet seulement si elle change,
+            # et toutes les 15 s au cas où un lien aurait sauté.
+            last, turn = None, 0
             while True:
-                await sleep(4)
-                await cls._move_vesktop(cls._DISCORD_SINK)
+                try:
+                    now = await cls._pactl("list", "short", "sink-inputs")
+                    if now != last or turn % 15 == 0:
+                        await cls._audio_bridge_sync(only_sink)
+                        last = now
+                except Exception as e:
+                    logger.warning(f"[audio] séparation : {e!r}")
+                turn += 1
+                await sleep(1)
         cls._ba_watch = create_task(_watch())
-        return f"{cls._DISCORD_SINK}.monitor"
+        return {"game": f"{cls._GAME_SINK}.monitor", "discord": f"{cls._DISCORD_SINK}.monitor"}
 
     @classmethod
     async def _audio_bridge_stop(cls):
         if cls._ba_watch is not None:
-            try:
-                cls._ba_watch.cancel()
-            except Exception:
-                pass
+            cls._ba_watch.cancel()
             cls._ba_watch = None
-        if cls._ba_real_sink:                    # remet Vesktop sur la vraie sortie
-            await cls._move_vesktop(cls._ba_real_sink)
-        for m in list(cls._ba_modules):
-            try:
-                await cls._pactl("unload-module", m)
-            except Exception:
-                pass
-        cls._ba_modules = []
-        cls._ba_real_sink = None
+        await cls._audio_bridge_cleanup()        # les liens partent avec les sorties
 
     @classmethod
     async def _capture_size(cls, w, h):
@@ -2222,61 +2409,11 @@ class Plugin:
     # ── Webcam incrustée dans un coin (BoneCast #3) ─────────────────────────
     @staticmethod
     def _find_webcam():
-        """Première vraie caméra V4L2 : nœud d'image (index 0, pas celui des
-        métadonnées) d'un périphérique matériel. Les caméras virtuelles
-        (v4l2loopback, caméra virtuelle d'OBS) sont écartées. Renvoie
-        {"dev", "name"} ou None."""
-        base = Path("/sys/class/video4linux")
-        try:
-            nodes = sorted(base.glob("video*"), key=lambda q: int(q.name[5:] or 0))
-        except (OSError, ValueError):
-            return None
-        for n in nodes:
-            try:
-                if (n / "index").read_text().strip() != "0":
-                    continue
-                name = (n / "name").read_text().strip()
-                drv = os.path.realpath(n / "device" / "driver")
-            except OSError:
-                continue
-            if "loopback" in name.lower() or "loopback" in drv or "virtual" in name.lower():
-                continue
-            dev = f"/dev/{n.name}"
-            if os.path.exists(dev) and os.access(dev, os.R_OK | os.W_OK):
-                return {"dev": dev, "name": name}
-        return None
+        return _load_overlay_module("cam_relay").find_webcam()
 
     @staticmethod
     def _webcam_mode(listing, want_w):
-        """Choisit format et taille dans la liste de ffmpeg (-list_formats all) :
-        MJPEG de préférence (léger sur l'USB), la plus petite taille au moins
-        aussi large que l'incrustation, sinon la plus grande. Le 16:9 passe
-        avant le 4:3 quand la caméra sait faire les deux."""
-        modes = {}
-        for line in listing.splitlines():
-            if ":" not in line or ("Compressed" not in line and "Raw" not in line):
-                continue
-            parts = [x.strip() for x in line.split(":")]
-            fmt = parts[1] if len(parts) > 1 else ""
-            sizes = []
-            for tok in parts[-1].split():
-                try:
-                    a, b = tok.split("x")
-                    sizes.append((int(a), int(b)))
-                except ValueError:
-                    pass
-            if fmt and sizes:
-                modes[fmt] = sizes
-        for fmt in ("mjpeg", "yuyv422"):
-            sizes = sorted(modes.get(fmt) or [])
-            if not sizes:
-                continue
-            # 16:9 d'abord (comme l'image du jeu), sinon ce que la caméra propose.
-            wide = [z for z in sizes if abs(z[0] / z[1] - 16 / 9) < 0.05]
-            sizes = wide or sizes
-            big = [z for z in sizes if z[0] >= want_w]
-            return fmt, (big[0] if big else sizes[-1])
-        return None
+        return _load_overlay_module("cam_relay").webcam_mode(listing, want_w)
 
     _input_queue_ok = None
 
@@ -2318,34 +2455,149 @@ class Plugin:
     # jeu + micro mélangés bridaient la lecture des images à ~13/s.
     _PULSE_IN = ["-fragment_size", "3840", "-f", "pulse"]
 
-    _WEBCAM_FPS = 30
-
     @classmethod
-    async def _webcam_input(cls, dev, want_w):
+    async def _webcam_probe(cls, dev, want_w):
+        """(format, (largeur, hauteur)) à demander à la caméra, ou None."""
         from asyncio import create_subprocess_exec, wait_for
         from subprocess import PIPE, DEVNULL
         try:
             p = await create_subprocess_exec(
-                "ffmpeg", "-hide_banner", "-f", "v4l2", "-list_formats", "all", "-i", dev,
+                *_load_overlay_module("cam_relay").list_args(dev),
                 stdin=DEVNULL, stdout=DEVNULL, stderr=PIPE, env=bcenv.user_env())
             _, err = await wait_for(p.communicate(), timeout=10)
         except Exception as e:
             logger.warning(f"[webcam] formats illisibles ({e!r})")
             return None
-        mode = cls._webcam_mode(err.decode(errors="replace"), want_w)
-        if not mode:
-            return None
-        fmt, (cw, ch) = mode
-        # #29: without a requested rate the camera keeps its driver default,
-        # which can be very low (3-8 fps in a live, while the same camera gave
-        # 24 fps when asked for 30). A rate the camera can't do is not an
-        # error: the driver picks the nearest one (measured: 7 asked, 25 given).
-        return [*await cls._input_queue(), "-use_wallclock_as_timestamps", "1",
-                "-f", "v4l2", "-input_format", fmt, "-video_size", f"{cw}x{ch}",
-                "-framerate", str(cls._WEBCAM_FPS), "-i", dev]
+        return cls._webcam_mode(err.decode(errors="replace"), want_w)
+
+    @staticmethod
+    def _webcam_out_size(mode, cap_w, size):
+        """Taille de l'incrustation, paire, aux proportions de la caméra."""
+        (mw, mh), w = mode[1], max(2, int(cap_w * size / 100) & ~1)
+        return w, max(2, round(w * mh / max(1, mw) / 2) * 2)
 
     @classmethod
-    def _webcam_overlay(cls, idx, cap_w, cap_h, pos, size, zmq_port=None, preview=None):
+    async def _start_cam_relay(cls, out_fd, cam, mode, out):
+        """Lance le relais de la webcam (#29) et attend sa première image : la
+        caméra met jusqu'à une seconde à s'ouvrir, autant que ffmpeg ne la voie
+        pas."""
+        from asyncio import Event, create_subprocess_exec, wait_for
+        from subprocess import PIPE, DEVNULL
+        await cls._stop_cam_relay()
+        cls._cam_lost = False
+        p = cls._cam_relay = await create_subprocess_exec(
+            sys_python(), str(_load_overlay_module("cam_relay").__file__),
+            "--dev", cam["dev"], "--name", cam["name"], "--format", mode[0],
+            "--camera-size", f"{mode[1][0]}x{mode[1][1]}", "--size", f"{out[0]}x{out[1]}",
+            env=bcenv.user_env(), stdin=DEVNULL, stdout=out_fd, stderr=PIPE)
+        first = Event()
+        create_task(cls._watch_cam_relay(p, first))
+        try:
+            await wait_for(first.wait(), timeout=5)
+        except Exception:
+            logger.warning("[webcam] pas d'image au démarrage")
+
+    @classmethod
+    async def _watch_cam_relay(cls, p, first):
+        while line := await p.stderr.readline():
+            msg = line.decode(errors="ignore").strip()
+            if not msg or p is not cls._cam_relay:
+                continue
+            if msg == "@lost":
+                cls._cam_lost = True
+                logger.warning("[webcam] caméra perdue, masquée en attendant son retour")
+                create_task(cls._webcam_sync())
+            elif msg.startswith("@back"):
+                cls._cam_lost = False
+                logger.info(f"[webcam] caméra revenue : {msg[6:]}")
+                create_task(cls._webcam_sync())
+            elif msg != "@ready":
+                logger.warning(f"[webcam] {msg}")
+            if msg.startswith("@"):
+                first.set()
+        first.set()
+
+    @classmethod
+    async def _webcam_sync(cls):
+        """Remet l'incrustation et l'aperçu dans l'état voulu. Plusieurs essais :
+        au tout début du live, ffmpeg n'écoute pas encore."""
+        from asyncio import sleep
+        for _ in range(5):
+            if not cls._webcam_in_live():
+                return
+            w = cls._webcam_cfg()
+            if await cls._webcam_show(cls._webcam_visible(w)):
+                await cls._apply_cam_preview(w)
+                return
+            await sleep(1)
+
+    @classmethod
+    async def _cam_full_by_shortcut(cls):
+        r = await cls.set_webcam_full()
+        cls._last_cam = {"id": (cls._last_cam or {}).get("id", 0) + 1,
+                         "ok": r["ok"], "full": bool(cls._cam_full)}
+
+    @classmethod
+    async def set_webcam_full(cls, on=None):
+        """#24 : passe la webcam en plein écran, ou la remet dans son coin
+        (None = l'autre des deux). Le live n'est pas interrompu."""
+        if not cls._cam_full_w or not cls._webcam_in_live():
+            return {"ok": False, "error": "not_ready"}
+        if cls._cam_full_busy:
+            return {"ok": False, "error": "busy"}
+        on = not cls._cam_full if on is None else bool(on)
+        cls._cam_full_busy = True
+        was = cls._cam_full
+        try:
+            cls._cam_full = on
+            # Masquée d'abord si elle doit l'être : jamais de petite webcam
+            # affichée un instant alors qu'elle est coupée ou perdue.
+            vis = cls._webcam_visible()
+            ok = vis or await cls._webcam_show(False)
+            ok = ok and await cls._webcam_cmd(f"scale@bcsize w {cls._cam_full_w[on]}")
+            if ok and vis:
+                ok = await cls._webcam_show(True)
+        finally:
+            cls._cam_full_busy = False
+        if not ok:
+            cls._cam_full = was
+            return {"ok": False, "error": "failed"}
+        logger.info(f"[webcam] {'plein écran' if on else 'retour au jeu'}")
+        p = cls._cam_preview_proc
+        if p is not None and p.returncode is None:
+            cls._write_cam_preview_state(cls._webcam_cfg())     # cadre rouge de l'aperçu
+        return {"ok": True, "full": on}
+
+    @classmethod
+    def _webcam_visible(cls, w=None):
+        """En plein écran, la webcam reste à l'antenne même coupée dans son coin
+        ou débranchée (dernière image) : sinon le jeu réapparaîtrait alors que
+        le streamer pense le cacher."""
+        if cls._brb_on:
+            return False
+        if cls._cam_full and cls._cam_full_w:
+            return True
+        return bool((w or cls._webcam_cfg())["on"]) and not cls._cam_lost
+
+    @classmethod
+    async def _stop_cam_relay(cls):
+        from asyncio import wait_for
+        p = cls._cam_relay
+        cls._cam_relay = None
+        cls._cam_lost = False
+        if p is not None and p.returncode is None:
+            try:
+                p.terminate()
+                await wait_for(p.wait(), timeout=2)
+            except Exception:
+                try:
+                    p.kill()
+                except ProcessLookupError:
+                    pass
+
+    @classmethod
+    def _webcam_overlay(cls, idx, cap_w, cap_h, pos, size, zmq_port=None, preview=None,
+                        full_w=None, full=False):
         """Graphe d'incrustation : la webcam réduite à `size` % de la largeur de
         l'image, posée dans le coin choisi avec une petite marge. Avec
         `zmq_port`, ffmpeg écoute en local pour masquer la webcam pendant
@@ -2355,17 +2607,37 @@ class Plugin:
         cw = max(2, int(cap_w * size / 100) & ~1)
         m = max(4, int(cap_h * 0.025) & ~1)
         x = f"{m}" if pos[1] == "l" else f"W-w-{m}"
-        y = f"{m}" if pos[0] == "t" else f"H-h-{m}"
+        y = {"t": f"{m}", "m": "(H-h)/2"}.get(pos[0], f"H-h-{m}")
         # deux niveaux d'échappement (graphe puis option) : « \\: » côté ffmpeg
         zmq = f",zmq=bind_address=tcp\\\\://127.0.0.1\\\\:{int(zmq_port)}" if zmq_port else ""
         # Aperçu pour le streamer : une copie réduite à 15 i/s, en BGRA, sortie [pv].
         pv = (f",split=2[cam][cpv];[cpv]fps=15,scale={preview[0]}:{preview[1]},format=bgra[pv];"
               if preview else "[cam];")
+        if full_w:
+            # #24 : la taille change en direct par une seule commande (largeur de
+            # bcsize) ; la hauteur et la position en découlent, donc aucune image
+            # déformée au passage. Plus large que l'image = coupée au centre.
+            pv = (f"split=2[c0][cpv];[cpv]fps=15,scale={preview[0]}:{preview[1]},format=bgra[pv];[c0]"
+                  if preview else "")
+            return (f"[{idx}:v]setpts=PTS-STARTPTS,format=yuv422p,{pv}"
+                    f"scale@bcsize=w={full_w if full else cw}:h=-2{zmq}[cam];"
+                    f"[0:v]setpts=PTS-STARTPTS,format=yuv422p[scr];"
+                    f"[scr][cam]overlay@bccam=x='if(gte(w,W),(W-w)/2,{x})'"
+                    f":y='if(gte(w,W),(H-h)/2,{y})':eof_action=pass:format=yuv422")
         # Horodatages ramenés à 0 des deux côtés (BoneCast #17) : l'image du
         # jeu est horodatée par son rang, la webcam à la lecture.
         return (f"[{idx}:v]setpts=PTS-STARTPTS,scale={cw}:-2,format=yuv422p{zmq}{pv}"
                 f"[0:v]setpts=PTS-STARTPTS,format=yuv422p[scr];"
                 f"[scr][cam]overlay@bccam=x={x}:y={y}:eof_action=pass:format=yuv422")
+
+    @staticmethod
+    def _webcam_full_width(cam_size, cap_w, cap_h):
+        """Largeur (paire) à laquelle la caméra couvre toute l'image."""
+        cw, ch = cam_size
+        w = (cap_w + 1) // 2 * 2
+        while round(w * ch / cw / 2) * 2 < cap_h:
+            w += 2
+        return w
 
     @staticmethod
     def _free_port():
@@ -2419,12 +2691,19 @@ class Plugin:
 
     @classmethod
     async def _webcam_show(cls, on):
-        """Affiche ou masque la webcam incrustée pendant le live."""
+        """Affiche ou masque la webcam incrustée pendant le live. Une caméra
+        débranchée reste masquée : ses images sont figées (#29), sauf en plein
+        écran (voir _webcam_visible)."""
+        on = on and (not cls._cam_lost or bool(cls._cam_full and cls._cam_full_w))
+        return await cls._webcam_cmd(f"overlay@bccam enable {1 if on else 0}")
+
+    @classmethod
+    async def _webcam_cmd(cls, text):
         port = cls._cam_zmq_port
         if not port or cls._stream_proc is None or cls._stream_proc.returncode is not None:
             return False
         try:
-            rep = await cls._zmq_request(port, f"overlay@bccam enable {1 if on else 0}")
+            rep = await cls._zmq_request(port, text)
             ok = rep.startswith("0 ")
             if not ok:
                 logger.warning(f"[webcam] commande refusée : {rep!r}")
@@ -2451,6 +2730,7 @@ class Plugin:
             tmp.write_text(json_dumps({
                 "w": w, "h": h, "pos": st.get("pos", "br"),
                 "size": st.get("size", 25),
+                "full": bool(cls._cam_full and cls._cam_full_w),
                 "opacity": cls._clamp_opacity(st.get("opacity"))}))
             tmp.replace(d / "state.json")
         except OSError as e:
@@ -2523,7 +2803,7 @@ class Plugin:
         if not cls._cam_preview_size or cls._stream_proc is None \
                 or cls._stream_proc.returncode is not None:
             return
-        if st.get("preview") and st.get("on", True):
+        if st.get("preview") and st.get("on", True) and not cls._cam_lost:
             cls._write_cam_preview_state(st)
             await cls._start_cam_preview(st)
         else:
@@ -2538,7 +2818,10 @@ class Plugin:
         if w["size"] not in cls._WEBCAM_SIZES:
             w["size"] = 25
         w["opacity"] = cls._clamp_opacity(w["opacity"])
-        w["on"], w["preview"] = bool(w["on"]), bool(w["preview"])
+        for k in ("on", "preview", "full", "full_start"):
+            w[k] = bool(w[k])
+        raw = w["full_buttons"] if isinstance(w["full_buttons"], list) else []
+        w["full_buttons"] = sorted({b for b in raw if isinstance(b, int)})
         return w
 
     @classmethod
@@ -2547,7 +2830,10 @@ class Plugin:
         streaming = cls._stream_proc is not None and cls._stream_proc.returncode is None
         return {"found": bool(cam), "name": (cam or {}).get("name", ""),
                 "settings": cls._webcam_cfg(), "streaming": streaming,
-                "live": cls._webcam_in_live()}
+                "live": cls._webcam_in_live(),
+                "full_ready": cls._webcam_in_live() and bool(cls._cam_full_w),
+                "full": cls._webcam_in_live() and bool(cls._cam_full and cls._cam_full_w),
+                "lost": cls._webcam_in_live() and cls._cam_lost}
 
     @classmethod
     async def set_webcam_settings(cls, settings=None):
@@ -2560,6 +2846,13 @@ class Plugin:
         w = cls._webcam_cfg(cfg)
         was_on = w["on"]
         if isinstance(settings, dict):
+            raw = settings.get("full_buttons")
+            if raw is not None:
+                if not isinstance(raw, list) or len(raw) > 4 \
+                        or not all(isinstance(b, int) for b in raw):
+                    return {"ok": False, "error": "invalid"}
+                if err := cls._chord_error(sorted(set(raw)), cls._clip_shortcut_cfg(cfg)["buttons"]):
+                    return {"ok": False, "error": err}
             for k in cls._WEBCAM_DEFAULTS:
                 if settings.get(k) is not None:
                     w[k] = settings[k]
@@ -2568,8 +2861,9 @@ class Plugin:
         w = cls._webcam_cfg(cfg)
         live = False
         if cls._cam_zmq_port and w["on"] != was_on and not cls._brb_on:
-            live = await cls._webcam_show(w["on"])
+            live = await cls._webcam_show(cls._webcam_visible(w))
         await cls._apply_cam_preview(w)
+        cls._pad_refresh()
         return {"ok": True, "settings": w, "live": live or cls._webcam_in_live()}
 
     @staticmethod
@@ -2649,6 +2943,7 @@ class Plugin:
         # tous les deux → deux ffmpeg, dont un orphelin. Le verrou fait attendre
         # le second, qui voit alors le live en cours et répond « busy ».
         cls._resume = None                        # l'utilisateur reprend la main
+        cls._cam_full = None                      # reprise auto : garde l'affichage en cours
         return await cls._start_stream_locked(record_only, platform)
 
     # #29: the RTMP output goes through FFmpeg's fifo muxer. Written directly,
@@ -2739,18 +3034,22 @@ class Plugin:
             return {"ok": False, "error": "no_gst", "hint": gst_hint}
         st = cls._shared_stream(cfg)              # #21 : communs aux plateformes
         discord_on = bool(st.get("discord_audio"))
-        # Pont audio Discord : si Steamcord présent, isole Vesktop dans son sink
-        # → le sink par défaut ne contient plus que le jeu ; le monitor Discord
-        # sert d'entrée à part (ajouté au mix seulement si la case est cochée).
-        disc_mon = None
+        # Si Steamcord est présent, sépare la voix Discord du son du jeu : elle
+        # n'entre dans le live que si la case est cochée.
+        mon = await cls._default_monitor(st.get("game_device"))
+        split = None
         if cls._steamcord_present():
+            # Sortie choisie mais débranchée : _default_monitor a pris celle par
+            # défaut ; ici, on prend alors tout ce qui n'est pas Discord.
+            chosen = st.get("game_device") or ""
             try:
-                disc_mon = await cls._audio_bridge_start()
-                await sleep(0.4)
+                split = await cls._audio_bridge_start(chosen if mon == f"{chosen}.monitor" else "")
             except Exception as e:
                 logger.warning(f"[audio] bridge start: {e!r}")
-                disc_mon = None
-        mon = await cls._default_monitor()   # après le pont = son du jeu seul
+                await cls._audio_bridge_stop()
+        disc_mon = None
+        if split:
+            mon, disc_mon = split["game"], split["discord"]
         w, h = cls._RES_PRESETS.get(st["resolution"], (1280, 720))
         fps = int(st["fps"]); vb = int(st["bitrate"]); ab = int(st["audio_bitrate"])
         # Taille et cadence de la CAPTURE = celles du stream (avant : 1280x720@30
@@ -2782,6 +3081,7 @@ class Plugin:
         # fallback logiciel : vérifier que le ffmpeg présent a bien libx264
         # (le ffmpeg-free de Fedora ne l'a pas → erreur claire, pas un crash).
         if enc == "software" and not await cls._x264_available():
+            await cls._audio_bridge_stop()
             return {"ok": False, "error": "no_x264",
                     "hint": "this ffmpeg has no libx264 (Fedora's ffmpeg-free?) — "
                             "install the full ffmpeg (Fedora: enable RPM Fusion, then "
@@ -2802,13 +3102,28 @@ class Plugin:
         # rang (le métronome du feeder tient alors la cadence exacte, --steady)
         # et la webcam est ouverte AVANT le son : ouverte après, son délai
         # d'ouverture (~0,3 s) décalait le son par rapport à l'image.
+        # #29 : c'est cam_relay.py qui lit la caméra, pour la retrouver si elle
+        # se débranche.
         wc = cls._webcam_cfg(cfg)
-        cam = cin = None
+        cam = cin = cam_mode = cam_size = cam_rfd = cam_wfd = None
         size = wc["size"]
+        cls._cam_full_w = None
         if wc["on"]:
             cam = cls._find_webcam()
-            cin = await cls._webcam_input(cam["dev"], cap_w * size // 100) if cam else None
-            if not cin:
+            # #24 : le plein écran demande une caméra lue en 720p ; sans lui, on
+            # garde la petite image, plus légère.
+            want_w = min(1280, cap_w) if wc["full"] else cap_w * size // 100
+            cam_mode = await cls._webcam_probe(cam["dev"], want_w) if cam else None
+            if cam_mode:
+                cam_size = (cls._webcam_out_size(cam_mode, min(1280, cam_mode[1][0]), 100)
+                            if wc["full"] else cls._webcam_out_size(cam_mode, cap_w, size))
+                cam_rfd, cam_wfd = os.pipe()
+                cin = [*tq, "-use_wallclock_as_timestamps", "1",
+                       "-probesize", "2048", "-analyzeduration", "0",
+                       "-f", "rawvideo", "-pix_fmt", "yuyv422",
+                       "-video_size", f"{cam_size[0]}x{cam_size[1]}",
+                       "-framerate", "30", "-i", f"pipe:{cam_rfd}"]
+            else:
                 # Pas de caméra : le live part quand même, sans incrustation.
                 logger.warning("[webcam] aucune caméra utilisable : live sans webcam")
         # The microphone is only part of the live when its setting is on at
@@ -2817,7 +3132,7 @@ class Plugin:
         # muted and unmuted during the live; turning it on mid-live needs a
         # new live. Resolved before choosing the timestamps, so the feeder and
         # FFmpeg agree on frame-count timing whenever another input is present.
-        s = await cls._default_source() if st.get("mic") else None
+        s = await cls._default_source(st.get("mic_device")) if st.get("mic") else None
         mic_src = s if s and not s.startswith("@") else None
         # #28 : alertes = une entrée de plus, horodatée par son rang comme le jeu.
         al = cls._alerts_cfg(cfg)
@@ -2865,7 +3180,7 @@ class Plugin:
             cls._cam_zmq_port = cls._free_port()
             # Aperçu : toujours produit quand la webcam est active (petit,
             # en mémoire) pour pouvoir l'afficher ou le retirer en direct.
-            mw, mh = (int(v) for v in cin[cin.index("-video_size") + 1].split("x"))
+            mw, mh = cam_size
             pw = 480
             ph = max(2, int(round(pw * mh / max(1, mw) / 2)) * 2)
             cls._cam_preview_size = (pw, ph)
@@ -2879,10 +3194,16 @@ class Plugin:
             cam_out = ["-map", "[pv]", "-c:v", "rawvideo", "-pix_fmt", "bgra",
                        "-f", "image2", "-update", "1", "-atomic_writing", "1",
                        str(pdir / "frame.raw")]
+            if wc["full"]:
+                cls._cam_full_w = (max(2, int(cap_w * size / 100) & ~1),
+                                   cls._webcam_full_width(cam_size, cap_w, cap_h))
+                if cls._cam_full is None:
+                    cls._cam_full = wc["full_start"]
             cam_graph = cls._webcam_overlay(1, cap_w, cap_h,
                                             wc["pos"], size, cls._cam_zmq_port,
-                                            (pw, ph))
-            logger.info(f"[webcam] {cam['name']} ({cam['dev']}) {' '.join(cin[-8:-2])} "
+                                            (pw, ph), (cls._cam_full_w or (0, None))[1],
+                                            bool(cls._cam_full))
+            logger.info(f"[webcam] {cam['name']} ({cam['dev']}) {cam_mode[0]} {cam_mode[1][0]}x{cam_mode[1][1]} "
                         f"coin={wc['pos']} {size}%")
         # Vidéo : encodeur matériel (NVENC/VAAPI) si dispo/choisi, sinon logiciel x264.
         VF = "\0vf"                            # emplacement du graphe, remplacé plus bas
@@ -2992,9 +3313,14 @@ class Plugin:
             # ffmpeg d'abord (il lit le bout de lecture), puis le feeder qui
             # écrit dans l'autre bout ; le parent ferme ses deux copies ensuite,
             # sinon ffmpeg ne verrait jamais la fin du flux.
+            if cin:
+                await cls._start_cam_relay(cam_wfd, cam, cam_mode, cam_size)
+                os.close(cam_wfd); cam_wfd = None
             cls._stream_proc = await create_subprocess_exec(
                 *args, stdin=rfd, stdout=PIPE, stderr=PIPE, env=stream_env,
-                pass_fds=(al_rfd,) if al_rfd is not None else ())
+                pass_fds=tuple(f for f in (al_rfd, cam_rfd) if f is not None))
+            if cam_rfd is not None:
+                os.close(cam_rfd); cam_rfd = None
             if al_rfd is not None:
                 os.close(al_rfd); al_rfd = None
                 await cls._stop_alerts()
@@ -3024,16 +3350,18 @@ class Plugin:
             cls._stream_enc = enc
             cls._stream_target = {"bitrate": vb, "audio_bitrate": ab, "fps": fps}
             cls._stream_audio_mon = mon
-            if cls._cam_preview_size and wc["preview"]:
+            if cls._cam_lost:
+                create_task(cls._webcam_sync())
+            elif cls._cam_preview_size and wc["preview"]:
                 await cls._start_cam_preview(wc)
             logger.info(f"[stream] démarré : {want}")
-            cls._pad_refresh()                   # #30 : raccourci du clip
+            cls._pad_refresh()                   # #30, #24 : raccourcis manette
             if not record_only:
                 create_task(cls._overlay_follow_live(want))
             return {"ok": True}
         except Exception as e:
             logger.warning(f"[stream] start failed: {e!r}")
-            for fdx in (rfd, wfd, al_rfd, al_wfd):
+            for fdx in (rfd, wfd, al_rfd, al_wfd, cam_rfd, cam_wfd):
                 if fdx is not None:
                     try:
                         os.close(fdx)
@@ -3043,8 +3371,9 @@ class Plugin:
                 cls._stream_proc.kill()
             cls._stream_proc = None
             await cls._stop_alerts()
+            await cls._stop_cam_relay()
             await cls._stop_camera_feeder()
-            await cls._audio_bridge_stop()       # ne pas laisser Vesktop déplacé
+            await cls._audio_bridge_stop()       # retire la séparation jeu / Discord
             cls._reset_mic_state()
             if yt_broadcast:
                 await cls._yt_end_broadcast()    # pas de live YouTube fantôme
@@ -3384,8 +3713,6 @@ class Plugin:
         source illisible). Mesure indicative, pas un vumètre précis."""
         from asyncio import create_subprocess_exec, wait_for, IncompleteReadError
         from subprocess import PIPE, DEVNULL
-        from array import array
-        from math import log10
         try:
             p = await create_subprocess_exec(
                 "parec", "-d", source, "--raw", "--format=s16le", "--rate=8000",
@@ -3409,12 +3736,7 @@ class Plugin:
                 await p.wait()
             except Exception:
                 pass
-        if len(data) < 2:
-            return None
-        samples = array("h")
-        samples.frombytes(data[: len(data) // 2 * 2])
-        peak = max((abs(x) for x in samples), default=0) / 32768.0
-        return -90.0 if peak <= 0 else max(-90.0, 20.0 * log10(peak))
+        return cls._peak_db(data)
 
     @classmethod
     async def _audio_health(cls, pid):
@@ -3436,10 +3758,35 @@ class Plugin:
             return so is not None and not so.get("corked", False)
         res = {"game": attached(cls._mix_so.get("game")), "level_db": None, "mic": None}
         if cls._mic_active:
-            res["mic"] = {"muted": bool(cls._mic_muted), "attached": attached(cls._mic_so_idx)}
-        if res["game"] and cls._stream_audio_mon:
-            res["level_db"] = await cls._audio_level_db(cls._stream_audio_mon)
+            res["mic"] = {"muted": bool(cls._mic_muted), "attached": attached(cls._mic_so_idx),
+                          "device": None, "level_db": None}
+
+        async def game_level():
+            if res["game"] and cls._stream_audio_mon:
+                res["level_db"] = await cls._audio_level_db(cls._stream_audio_mon)
+
+        async def mic_level():
+            # #33 : le micro RÉELLEMENT lu par ffmpeg (il peut avoir été débranché
+            # et remplacé), et ce qu'il entend.
+            so = mine.get(cls._mic_so_idx) if cls._mic_active else None
+            if so is None:
+                return
+            name = await cls._source_name(so.get("source"))
+            if name:
+                res["mic"]["device"] = dict(await cls._audio_devices("sources")).get(name, name)
+                if not cls._mic_muted:
+                    res["mic"]["level_db"] = await cls._audio_level_db(name)
+        from asyncio import gather
+        await gather(game_level(), mic_level())
         return res
+
+    @classmethod
+    async def _source_name(cls, index):
+        for line in (await cls._pactl("list", "short", "sources")).splitlines():
+            f = line.split("\t")
+            if len(f) > 1 and f[0] == str(index):
+                return f[1]
+        return None
 
     @classmethod
     async def get_stream_health(cls):
@@ -3714,7 +4061,7 @@ class Plugin:
         if cls._brb_restore_mic:
             cls._brb_restore_mic = False
             await cls.set_mic_mute(False)
-        if was and cls._webcam_cfg().get("on"):
+        if was and cls._webcam_visible():
             await cls._webcam_show(True)
         if was:
             logger.info("[brb] retour à l'antenne")
@@ -3778,10 +4125,11 @@ class Plugin:
         # est fini) ; brb_stop ne relance le feeder que si le stream tourne.
         # (La capture est déjà arrêtée proprement AVANT ffmpeg, plus haut.)
         await cls.brb_stop()
+        await cls._stop_cam_relay()
         await cls._stop_camera_feeder()
         await cls._stop_alerts()                 # #28 : ferme la page d'alertes
         cls._pad_refresh()                       # #30 : plus de lecture manette
-        await cls._audio_bridge_stop()           # remet Vesktop sur la vraie sortie
+        await cls._audio_bridge_stop()           # retire la séparation jeu / Discord
         cls._reset_mic_state()
         rec = cls._record_path
         cls._record_path = None
@@ -3803,7 +4151,9 @@ class Plugin:
                 "resuming": None if live or not cls._resume else cls._resume["platform"],
                 "resume_left": 0 if live or not cls._resume
                 else max(0, int(cls._resume["until"] - time())),
-                "last_clip": cls._last_clip}
+                "last_clip": cls._last_clip, "last_cam": cls._last_cam,
+                "cam_full_ready": live and bool(cls._cam_full_w) and cls._webcam_in_live(),
+                "cam_full": live and bool(cls._cam_full and cls._cam_full_w)}
 
     # ── Auto-update (release-based, comme le reste de la suite) ───────────────
     # NB : il y avait ICI un `@classmethod` orphelin, resté d'un en-tête « Cycle
@@ -3967,6 +4317,11 @@ class Plugin:
                 cls._stream_proc.terminate()     # ffmpeg referme le fichier mkv
                 if not cls._wait_pid_sync(cls._stream_proc.pid, 1.5):
                     cls._stream_proc.kill()
+        except Exception:
+            pass
+        try:
+            if cls._cam_relay and cls._cam_relay.returncode is None:
+                cls._cam_relay.terminate()
         except Exception:
             pass
         try:

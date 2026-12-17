@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <style>
-  :root { --op: 0.42; --hop: 0.25; --fs: 13px; }
+  :root { --op: 0.42; --hop: 0.25; --fs: 13px; --ol: 0px; }
   html, body { margin: 0; height: 100%; background: transparent; overflow: hidden;
     font-family: "Motiva Sans", "Segoe UI", system-ui, sans-serif; -webkit-user-select: none; }
 
@@ -36,7 +36,8 @@
   #log::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.15); border-radius: 3px; }
 
   .m { font-size: var(--fs); line-height: 1.4; margin: 2px 0; word-wrap: break-word;
-    text-shadow: 0 1px 2px rgba(0,0,0,0.6); }
+    text-shadow: 0 1px 2px rgba(0,0,0,0.6);
+    -webkit-text-stroke: var(--ol) rgba(0,0,0,0.95); paint-order: stroke fill; stroke-linejoin: round; }
   .m .b { height: 1.05em; vertical-align: -0.18em; margin-right: 2px; }
   .m .u { font-weight: 700; }
   .m .sep { opacity: 0.6; }
@@ -131,6 +132,8 @@ function applyCfg() {
   box.classList.toggle("noborder", CFG.border === false);
   box.classList.toggle("clear", CFG.opacity === 0);
   document.documentElement.style.setProperty("--fs", CFG.fontSize + "px");
+  // #23 : contour noir du texte ; la moitié du trait est cachée sous la lettre.
+  document.documentElement.style.setProperty("--ol", 2 * (CFG.outline || 0) + "px");
   const bar = CFG.pos === "left" || CFG.pos === "right";   // barre pleine hauteur (#14)
   box.style.width = CFG.width + "px"; box.style.height = bar ? "calc(100% - 48px)" : CFG.height + "px";
   const P = { tl:["24px","auto","auto","24px"], tr:["24px","24px","auto","auto"],
@@ -362,7 +365,7 @@ if (CFG.stateUrl) {
       if (!r.ok && r.status !== 0) return;
       const txt = await r.text(); if (!txt || txt === last) return; last = txt;
       const s = JSON.parse(txt); let touchEmotes = false;
-      ["opacity","fontSize","width","height","pos"].forEach(k => { if (s[k] != null) CFG[k] = s[k]; });
+      ["opacity","fontSize","width","height","pos","outline"].forEach(k => { if (s[k] != null) CFG[k] = s[k]; });
       if (s.badges != null) CFG.badges = s.badges;
       if (s.border != null) CFG.border = s.border;
       if (s.lang && s.lang !== CFG.lang) { CFG.lang = s.lang; applyLang(); }

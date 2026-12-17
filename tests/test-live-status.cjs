@@ -41,6 +41,10 @@ test('red is for a muted microphone and for what should be captured but is not',
   assert.match(brief(live, lost, { live: false, settings: { on: true } }), /health_sound_none:bad health_sound_none:bad dot:warn/);
 });
 
+test('a webcam unplugged during the live is red until it comes back', () => {
+  assert.match(brief(live, good, { ...cam, lost: true }), /health_sound_none:bad dot/);
+});
+
 test('the break screen hides the webcam', () => {
   assert.match(brief({ ...live, brb: true, mic_muted: true }, good, cam), /status_hidden:warn/);
 });

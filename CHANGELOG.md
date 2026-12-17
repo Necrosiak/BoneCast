@@ -1,5 +1,46 @@
 # Changelog
 
+## 0.11.0 — 2026-12-17
+
+### New
+
+- **Fullscreen webcam, with a controller shortcut.** During a live or a recording, switch from the normal layout to your camera in fullscreen and back, with a button in the menu or a shortcut you choose, even in game. The live is not interrupted. You can also start every live in fullscreen. It is off by default: turn on "Fullscreen webcam" in Config, and it applies from the next live ([#24](https://github.com/Necrosiak/BoneCast/issues/24)).
+- The camera always covers the whole picture, and the game does not come back on its own: if the camera unplugs while it is in fullscreen, its last image stays until you switch back.
+- The webcam preview, which only you see, has a red frame while your viewers see the camera in fullscreen.
+
+### Fixes
+
+- **The controller shortcut mixed up X and Y** on Xbox-style controllers, including 8BitDo ones and the virtual controller Steam creates. A+X was read as A+Y, so the clip shortcut never worked ([#30](https://github.com/Necrosiak/BoneCast/issues/30)). If you worked around this by choosing the other button, set your shortcut again.
+- **The back paddles of the 8BitDo Ultimate 2C** are now read in game as L4 and R4 ([#30](https://github.com/Necrosiak/BoneCast/issues/30)).
+
+Validation: all Python and JavaScript tests, type check and build pass. The settings were checked on screen on a BC-250 in Game Mode. Switching was tested there with the real FFmpeg pipeline and a simulated camera: no frame was lost, and alerts, the pause screen and a lost camera behaved as described. It used about 20 % more of one CPU core with the option on. Not yet tested: a real webcam, a real live, and a real 8BitDo controller (its button layout comes from the SDL controller database).
+
+## 0.10.0 — 2026-12-17
+
+### Fixes
+
+- **Your Discord call was audible in the live, even with "Add Discord audio" off.** The game sound was taken from everything playing on the console, including Discord. With the option on, voices were even sent twice, slightly apart. BoneCast now separates the two: Discord is in the live only when you ask for it, with its own volume. This had been the case since the option exists, so if you streamed while in a call, the people in that call may have been heard. What you hear yourself does not change.
+- **A webcam that drops off USB now comes back during the live**, even if the system gives it another name. It is hidden while it is missing, the live goes on, and the status card says the camera is lost ([#29](https://github.com/Necrosiak/BoneCast/issues/29)).
+
+### New
+
+- **Choose your microphone**, in Output, including during a live. If it is unplugged, BoneCast goes back to the automatic choice. The status card shows which microphone is used ([#33](https://github.com/Necrosiak/BoneCast/issues/33)).
+- **Test your microphone** before going live: BoneCast records 4 seconds, plays them back with your volume and noise reduction, and says if the level is too low, good or too high. The recording stays in memory and is never sent ([#33](https://github.com/Necrosiak/BoneCast/issues/33)).
+- **Choose which sound output goes in the live**, for example when you use several ([#33](https://github.com/Necrosiak/BoneCast/issues/33)).
+- **Microphone level** in the stream health.
+- **Text outline for the chat overlay**, adjustable or off, to keep it readable over bright games ([#23](https://github.com/Necrosiak/BoneCast/issues/23)).
+- **Live duration on the Stop button** ([#22](https://github.com/Necrosiak/BoneCast/issues/22)).
+- **900p** (1600×900) output ([#24](https://github.com/Necrosiak/BoneCast/issues/24)).
+
+### Improvements
+
+- **Webcam in the middle of the left or right side**, in addition to the corners ([#29](https://github.com/Necrosiak/BoneCast/issues/29)).
+- **Plugin updates are now below the accounts** in Config ([#32](https://github.com/Necrosiak/BoneCast/issues/32)).
+- **Accessibility**: clearer names for screen readers, and the menu follows Steam's high contrast and reduced motion settings.
+- **Decky 4**: checked with Decky 4.0.0 and the Steam update of December 17.
+
+Validation: all Python and JavaScript tests, type check and build pass. On a BC-250 in Game Mode with Decky 4.0.0, the menu was checked on screen, and a local recording with two test sounds, one posing as a game and one as Discord, contained only the game. Microphone recording, level and playback were tested with a virtual microphone. Not yet tested: a real microphone, changing it during a real live, a real Discord call, and unplugging a real webcam during a live (this was only tested with a simulated camera).
+
 ## 0.9.11 — 2026-12-16
 
 ### Fixes

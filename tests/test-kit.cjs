@@ -70,3 +70,11 @@ test('a slider may shrink to its card instead of keeping Steam\'s fixed width', 
   assert.match(css, /\.bc-slider \.F\.F\.F \.Row \{ min-width: 0 !important; max-width: 100%; width: 100%;/);
   assert.match(css, /\.bc-slider \.F\.F\.F \.Inner \{ min-width: 0 !important;/);
 });
+
+test('accessibility: tabs say which one is open, Steam contrast and motion options count', () => {
+  const src = f => fs.readFileSync(path.join(__dirname, '../src', f), 'utf8');
+  assert.match(src('index.tsx'), /role="tab" aria-selected=\{!!active\}/);
+  assert.match(src('index.tsx'), /role="tablist"/);
+  assert.match(src('components/Kit.tsx'), /prefers-contrast: more[\s\S]*prefers-reduced-motion: reduce/);
+  assert.match(src('components/Icons.tsx'), /<C aria-hidden="true"/);
+});

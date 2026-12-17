@@ -13,7 +13,7 @@ import { IcChevron } from "./Icons";
 const Btn = DialogButton as any;
 export const CARD = { background: "rgba(255,255,255,0.045)", border: "1px solid rgba(255,255,255,0.09)", borderRadius: 12 } as const;
 export const FIELD = { background: "rgba(0,0,0,0.28)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 8 } as const;
-const MUTED = "rgba(255,255,255,0.65)";
+export const MUTED = "var(--bc-muted, rgba(255,255,255,0.65))";
 
 // Les classes de Steam changent à chaque mise à jour : on les lit, et une classe
 // absente ne fait que laisser l'aspect d'origine.
@@ -44,7 +44,15 @@ function css(): string {
 .bc-text input.DialogTextInputBase.DialogTextInputBase { background: ${FIELD.background}; border: ${FIELD.border};
   border-radius: 8px; font-size: 13px; padding: 9px 11px; margin: 0; box-shadow: none; width: 100%; box-sizing: border-box; }
 .bc-text input.DialogTextInputBase.DialogTextInputBase:focus { border-color: ${TWITCH}; }
-.bc-text .DialogInput_Wrapper { margin: 0; }`;
+.bc-text .DialogInput_Wrapper { margin: 0; }
+/* Réglages d'accessibilité de Steam, transmis par ces deux requêtes. */
+@media (prefers-contrast: more) {
+  .bc-ui { --bc-muted: #fff; }
+  .bc-ui .bc-card { background: #000 !important; border-color: #fff !important; }
+  .bc-ui button.DialogButton, .bc-text input.DialogTextInputBase.DialogTextInputBase { border-color: #fff !important; }
+  .bc-ui [role=switch] rect { stroke: #fff; stroke-width: 1.5; }
+}
+@media (prefers-reduced-motion: reduce) { .bc-ui, .bc-ui * { transition: none !important; } }`;
 }
 export const Kit = ({ children }: { children: ReactNode }) => <div className="bc-ui"><style>{css()}</style>{children}</div>;
 
@@ -52,12 +60,12 @@ export const Kit = ({ children }: { children: ReactNode }) => <div className="bc
 export const Plain = ({ children }: { children: ReactNode }) => <SteamSection>{children}</SteamSection>;
 
 const Tile = ({ children }: { children: ReactNode }) => (
-  <div style={{ width: 26, height: 26, flexShrink: 0, borderRadius: 8, display: "flex", alignItems: "center",
+  <div aria-hidden="true" style={{ width: 26, height: 26, flexShrink: 0, borderRadius: 8, display: "flex", alignItems: "center",
     justifyContent: "center", fontSize: 13, color: "#c9a6ff", background: TWITCH + "33" }}>{children}</div>
 );
 // Une seule distance entre les blocs, au lieu de la marge variable de Steam.
 const Card = ({ children }: { children: ReactNode }) => (
-  <div style={{ ...CARD, width: "100%", boxSizing: "border-box", padding: 11, color: "#fff",
+  <div className="bc-card" style={{ ...CARD, width: "100%", boxSizing: "border-box", padding: 11, color: "#fff",
     display: "flex", flexDirection: "column", gap: 10 }}>{children}</div>
 );
 

@@ -3,6 +3,7 @@
 import type { ReactNode } from "react";
 import { FaTwitch, FaYoutube } from "react-icons/fa";
 import { IcBroadcast, IcCam, IcCamOff, IcMic, IcMicMute, IcRecord } from "./Icons";
+import { MUTED } from "./Kit";
 import { CUSTOM, DANGER, TWITCH, YOUTUBE } from "./Styled";
 import { HEALTH_COLORS, StatusLevel } from "../liveStatus";
 
@@ -10,7 +11,7 @@ const GREY = "#8b98a5";
 const tone = (level: StatusLevel) => (level === "off" ? GREY : HEALTH_COLORS[level]);
 
 const Tile = ({ size, color, filled, children }: { size: number; color: string; filled?: boolean; children: ReactNode }) => (
-  <div style={{ width: size, height: size, flexShrink: 0, borderRadius: size / 3.4, display: "flex",
+  <div aria-hidden="true" style={{ width: size, height: size, flexShrink: 0, borderRadius: size / 3.4, display: "flex",
     alignItems: "center", justifyContent: "center", fontSize: Math.round(size * 0.5),
     color: filled ? "#fff" : color, background: filled ? color : color + "26" }}>
     {children}
@@ -24,7 +25,7 @@ function Source({ label, text, level, on, off }: { label: string; text: string; 
       boxSizing: "border-box", borderRadius: 8, background: "rgba(255,255,255,0.05)" }}>
       <Tile size={28} color={color}>{level === "ok" ? on : off}</Tile>
       <div style={{ minWidth: 0, lineHeight: 1.25 }}>
-        <div style={{ fontSize: 10, color: "rgba(255,255,255,0.6)" }}>{label}</div>
+        <div style={{ fontSize: 10, color: MUTED }}>{label}</div>
         <div style={{ fontSize: 12, fontWeight: 600, color: level === "off" ? "rgba(255,255,255,0.75)" : color,
           overflowWrap: "anywhere" }}>{text}</div>
       </div>
@@ -39,15 +40,16 @@ export type StatusCardProps = {
   health: StatusLevel; healthText: string;
   mic: { label: string; text: string; level: StatusLevel };
   cam: { label: string; text: string; level: StatusLevel };
+  micDevice?: string | null;                 // #33 : micro réellement capté
 };
-export function StatusCard({ mode, platform, title, detail, health, healthText, mic, cam }: StatusCardProps) {
+export function StatusCard({ mode, platform, title, detail, health, healthText, mic, cam, micDevice }: StatusCardProps) {
   const onAir = mode === "live" || mode === "record";
   const accent = mode === "offline" ? GREY : mode === "record" ? DANGER
     : platform === "youtube" ? YOUTUBE : platform === "custom" ? CUSTOM : TWITCH;
   const icon = mode === "offline" ? <IcBroadcast /> : mode === "record" ? <IcRecord />
     : platform === "youtube" ? <FaYoutube /> : platform === "custom" ? <IcBroadcast /> : <FaTwitch />;
   return (
-    <div style={{ width: "100%", boxSizing: "border-box", padding: 10, borderRadius: 12, color: "#fff",
+    <div className="bc-card" style={{ width: "100%", boxSizing: "border-box", padding: 10, borderRadius: 12, color: "#fff",
       background: "rgba(255,255,255,0.045)", border: `1px solid ${onAir ? accent + "80" : "rgba(255,255,255,0.09)"}` }}>
       <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
         <Tile size={38} color={accent} filled={mode !== "offline"}>{icon}</Tile>
@@ -62,13 +64,19 @@ export function StatusCard({ mode, platform, title, detail, health, healthText, 
               </div>
             )}
           </div>
-          <div style={{ fontSize: 11, color: "rgba(255,255,255,0.65)", overflowWrap: "anywhere" }}>{detail}</div>
+          <div style={{ fontSize: 11, color: MUTED, overflowWrap: "anywhere" }}>{detail}</div>
         </div>
       </div>
       <div style={{ display: "flex", gap: 6, marginTop: 9 }}>
         <Source {...mic} on={<IcMic />} off={<IcMicMute />} />
         <Source {...cam} on={<IcCam />} off={<IcCamOff />} />
       </div>
+      {micDevice && (
+        <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 7, fontSize: 11, color: MUTED }}>
+          <span aria-hidden="true" style={{ display: "flex", flexShrink: 0 }}><IcMic /></span>
+          <span style={{ minWidth: 0, overflowWrap: "anywhere" }}>{micDevice}</span>
+        </div>
+      )}
     </div>
   );
 }

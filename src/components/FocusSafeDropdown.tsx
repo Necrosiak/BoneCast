@@ -130,7 +130,7 @@ const SelectButton = forwardRef<HTMLElement, any>(({ children, opened, arrowClas
       fontSize: 13, fontWeight: 600, color: "#fff", background: "rgba(0,0,0,0.28)",
       border: "1px solid " + (opened ? "#9146ff" : "rgba(255,255,255,0.1)"), opacity: disabled ? 0.55 : 1,
       boxShadow: focused ? "0 0 0 2px #fff, 0 0 8px 1px #9146ff" : "none" }}>
-    <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{children}</span>
+    <span style={{ flex: 1, minWidth: 0, whiteSpace: "normal", overflowWrap: "anywhere" }}>{children}</span>
     <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" style={{ flexShrink: 0, opacity: 0.8 }}>
       <path d="M2 5l6 6 6-6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
@@ -143,8 +143,8 @@ export function FocusSafeDropdown(props: DropdownItemProps) {
   const { label: _label, description, bottomSeparator: _separator, ...dropdown } = props;
   useEffect(() => { watchDocument(box.current?.ownerDocument); });
   return <div ref={box} data-bc-dropdown={id} style={{ width: "100%" }}>
-    {props.label && <div style={{ fontSize: 12, color: "rgba(255,255,255,0.65)", margin: "0 2px 5px" }}>{props.label}</div>}
+    {props.label && <div style={{ fontSize: 12, color: "var(--bc-muted, rgba(255,255,255,0.65))", margin: "0 2px 5px" }}>{props.label}</div>}
     <SteamDropdown {...dropdown} aria-label={id} renderButton={SelectButton} />
-    {description && <div style={{ fontSize: 11, color: "rgba(255,255,255,0.65)", lineHeight: 1.4, margin: "5px 2px 0", overflowWrap: "anywhere" }}>{description}</div>}
+    {description && <div style={{ fontSize: 11, color: "var(--bc-muted, rgba(255,255,255,0.65))", lineHeight: 1.4, margin: "5px 2px 0", overflowWrap: "anywhere" }}>{description}</div>}
   </div>;
 }

@@ -783,7 +783,7 @@ class CamPreview:
         m = max(4, int(self.sh * 0.025))
         pos = self.state.get("pos", "br")
         x = m if pos.endswith("l") else self.sw - dw - m
-        y = m if pos.startswith("t") else self.sh - dh - m
+        y = {"t": m, "m": (self.sh - dh) // 2}.get(pos[:1], self.sh - dh - m)
         return x, y, dw, dh
 
     def on_draw(self, _w, cr):
@@ -803,6 +803,13 @@ class CamPreview:
         cr.get_source().set_filter(cairo.FILTER_BILINEAR)
         cr.paint_with_alpha(alpha)
         cr.restore()
+        if self.state.get("full"):
+            # BoneCast #24 : cadre rouge = la webcam est en plein écran à l'antenne.
+            b = max(3, int(self.sh * 0.005))
+            cr.set_source_rgba(0.93, 0.18, 0.22, 1)
+            cr.set_line_width(b)
+            cr.rectangle(x + b / 2, y + b / 2, dw - b, dh - b)
+            cr.stroke()
         return False
 
     def tick(self):
