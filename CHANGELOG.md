@@ -1,10 +1,15 @@
 # Changelog
 
-## Unreleased
+## 0.12.0 — 2026-12-17
 
 ### New
 
 - **Crop to 16:9**, for screens taller than 16:9 such as the Steam Deck. A 16:9 game on a 16:10 screen has black bars at the top and bottom; with this option, they are no longer in the live or the recording. It is off by default, in the video settings, and applies from the next live. It is a fixed crop: if the game fills the whole 16:10 screen, the top and bottom of the game are cut too. On a 16:9 screen the option is hidden and nothing changes. Added by [thedavidweng](https://github.com/thedavidweng) ([#34](https://github.com/Necrosiak/BoneCast/pull/34)).
+- **PNG avatar (PNGtuber).** In Config, choose "PNG avatar" instead of your camera and pick 2 to 4 PNG images: quiet, talking, and optionally both with closed eyes for blinking. The avatar sits in the corner and at the size you choose, with its transparency, and its mouth moves when you speak. It stays quiet while your microphone is off or muted in the stream, and nothing is listened to then. You can hide or show it during the live from the Live tab, and see it over your game. BoneCast keeps its own copy of the images ([#18](https://github.com/Necrosiak/BoneCast/issues/18)).
+- **Live bar over the game.** A small pill with a green, orange or red status icon and the duration of your live, so you always know you are on air. The icon also changes shape, not only color, and turns red while BoneCast reconnects. Choose the position and opacity, and hide either item. Only you see it, and only during a live. It is off by default, in Config ([#7](https://github.com/Necrosiak/BoneCast/issues/7)).
+- Game Mode shows one overlay window at a time, so the bar is drawn inside the chat overlay, the webcam preview or the watched streams when one of them is open, and gives way to Steamcord's overlay.
+
+Validation: all Python and JavaScript tests, type check and build pass. On a BC-250 in Game Mode, the new settings were checked on screen, and an avatar was recorded over the Steam interface with its transparency. The microphone detection was tested with a virtual microphone, and the live bar was drawn in the chat and empty windows with simulated live data. Not yet tested: the avatar with a real voice, the bar during a real live, and the 16:9 crop on a Steam Deck since the final adjustments.
 
 ## 0.11.0 — 2026-12-17
 

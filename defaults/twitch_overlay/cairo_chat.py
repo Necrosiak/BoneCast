@@ -545,6 +545,11 @@ class CairoChat:
             win.set_visual(vis)
         self.area = Gtk.DrawingArea()
         self.area.connect("draw", self.on_draw)
+        try:
+            import live_bar                      # #7 : pastille « en direct »
+            live_bar.attach(self.area)
+        except Exception as e:
+            print("[livebar]", repr(e), flush=True)
         win.add(self.area)
 
         def on_map(_w):

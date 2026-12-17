@@ -243,7 +243,13 @@ class Plugin:
     _WEBCAM_DEFAULTS = {"on": False, "pos": "br", "size": 25,
                         "preview": True, "opacity": 0.8,
                         # #24 : bascule webcam plein écran / jeu pendant le live
-                        "full": False, "full_start": False, "full_buttons": []}
+                        "full": False, "full_start": False, "full_buttons": [],
+                        # #18 : avatar PNG à la place de la caméra, et niveau du
+                        # micro (dBFS) à partir duquel il parle
+                        "source": "camera", "avatar_db": -38}
+    _AVATAR_SLOTS = ("idle", "talk", "idle_blink", "talk_blink")
+    _AVATAR_DB = (-60, -15)
+    _AVATAR_MAX_BYTES = 20 * 1024 * 1024
     _WEBCAM_POS = ("tl", "tr", "ml", "mr", "bl", "br")
     _WEBCAM_SIZES = (15, 20, 25, 33)
     # Effort de l'encodeur LOGICIEL (x264) : moins d'effort = moins de CPU (le jeu
@@ -271,6 +277,13 @@ class Plugin:
     _last_cam = None                           # dernière bascule par raccourci
     _cam_preview_proc = None                   # aperçu de la webcam à l'écran (cam_preview.py)
     _cam_preview_size = None                   # taille des images d'aperçu écrites par ffmpeg
+    _avatar_pct = None                         # #18 : largeur de l'avatar (% de l'image), ou None
+    _avatar_src = None                         # #18 : micro écouté par l'avatar
+    # #7 : pastille « en direct » en haut de l'écran
+    _LIVEBAR_DEFAULTS = {"on": False, "pos": "tc", "status": True, "timer": True, "opacity": 0.7}
+    _LIVEBAR_POS = ("tl", "tc", "tr", "bl", "bc", "br")
+    _livebar_task = None
+    _livebar_proc = None
     _record_only = False                       # session sans RTMP (enregistrement seul)
     _alert_feed = None                         # #28 : page d'alertes incrustée dans le live
     # #30 : raccourci manette du clip (lecteur actif seulement en live Twitch)
@@ -375,6 +388,7 @@ class Plugin:
             "stream": cls._shared_stream(cfg),
             "steamcord": cls._steamcord_present(),
             "webcam": cls._webcam_cfg(cfg),
+            "livebar": cls._livebar_cfg(cfg),
             "platform": cls._stream_platform if (cls._stream_proc is not None
                                                  and cls._stream_proc.returncode is None) else None,
             "youtube": {
@@ -1557,6 +1571,7 @@ class Plugin:
             except Exception:
                 pass
             env.setdefault("DISPLAY", ":0")     # XWayland gamescope (over-game) ou KWin
+            env["BONECAST_LIVE_BAR"] = cls._livebar_path()
             cls._overlay_proc = await create_subprocess_exec(
                 "/usr/bin/python3", str(script), *extra, "--state-dir", d,
                 env=env, stdout=PIPE, stderr=PIPE)
@@ -1782,6 +1797,7 @@ class Plugin:
                 env = dict(bcenv.user_env())
                 env.update(bcenv.steam_display_env())
                 env.setdefault("DISPLAY", ":0")
+                env["BONECAST_LIVE_BAR"] = cls._livebar_path()
                 cls._watch_proc = await create_subprocess_exec(
                     sys_python(), str(script), "--state-dir", cls._watch_state_dir(),
                     env=env, stdout=PIPE, stderr=PIPE)
@@ -2230,6 +2246,9 @@ class Plugin:
             src = await cls._default_source(st.get("mic_device"))
             if src:
                 await cls._pactl("move-source-output", str(cls._mic_so_idx), src)
+                if cls._avatar_pct is not None:
+                    cls._avatar_src = src
+                    cls._write_avatar_state()
                 logger.info(f"[mic] micro changé pendant le live → {src}")
         return {"ok": True, "stream": st}
 
@@ -2478,18 +2497,16 @@ class Plugin:
         return w, max(2, round(w * mh / max(1, mw) / 2) * 2)
 
     @classmethod
-    async def _start_cam_relay(cls, out_fd, cam, mode, out):
-        """Lance le relais de la webcam (#29) et attend sa première image : la
-        caméra met jusqu'à une seconde à s'ouvrir, autant que ffmpeg ne la voie
-        pas."""
+    async def _start_cam_relay(cls, out_fd, argv):
+        """Lance le relais de la webcam (#29) ou l'avatar (#18) et attend sa
+        première image : la caméra met jusqu'à une seconde à s'ouvrir, autant
+        que ffmpeg ne la voie pas."""
         from asyncio import Event, create_subprocess_exec, wait_for
         from subprocess import PIPE, DEVNULL
         await cls._stop_cam_relay()
         cls._cam_lost = False
         p = cls._cam_relay = await create_subprocess_exec(
-            sys_python(), str(_load_overlay_module("cam_relay").__file__),
-            "--dev", cam["dev"], "--name", cam["name"], "--format", mode[0],
-            "--camera-size", f"{mode[1][0]}x{mode[1][1]}", "--size", f"{out[0]}x{out[1]}",
+            sys_python(), *argv,
             env=bcenv.user_env(), stdin=DEVNULL, stdout=out_fd, stderr=PIPE)
         first = Event()
         create_task(cls._watch_cam_relay(p, first))
@@ -2497,6 +2514,108 @@ class Plugin:
             await wait_for(first.wait(), timeout=5)
         except Exception:
             logger.warning("[webcam] pas d'image au démarrage")
+
+    @staticmethod
+    def _cam_relay_argv(cam, mode, out):
+        return [str(_load_overlay_module("cam_relay").__file__),
+                "--dev", cam["dev"], "--name", cam["name"], "--format", mode[0],
+                "--camera-size", f"{mode[1][0]}x{mode[1][1]}", "--size", f"{out[0]}x{out[1]}"]
+
+    # ── Avatar PNG à la place de la webcam (BoneCast #18) ───────────────────
+    # 2 à 4 images (repos / parle, et les mêmes yeux fermés) copiées chez
+    # BoneCast : déplacer ou effacer l'original ne casse pas l'avatar.
+    @staticmethod
+    def _avatar_dir():
+        return os.path.expanduser("~/.local/share/bonecast/avatar")
+
+    @classmethod
+    def _avatar_images(cls):
+        d = cls._avatar_dir()
+        files = {k: os.path.join(d, k + ".png") for k in cls._AVATAR_SLOTS}
+        return {k: p for k, p in files.items() if os.path.isfile(p)}
+
+    @classmethod
+    def _avatar_ready(cls):
+        """Il faut au moins les deux images qui font parler l'avatar."""
+        return {"idle", "talk"} <= set(cls._avatar_images())
+
+    @classmethod
+    def _avatar_state_path(cls):
+        return os.path.join(cls._cam_preview_dir(), "avatar.json")
+
+    @classmethod
+    def _write_avatar_state(cls, w=None):
+        """L'avatar ne parle que si les spectateurs entendent le micro : micro
+        absent du live ou coupé = bouche fermée, et rien n'est écouté."""
+        if cls._avatar_pct is None:
+            return
+        w = w or cls._webcam_cfg()
+        p = cls._avatar_state_path()
+        try:
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            with open(p + ".tmp", "w", encoding="utf-8") as f:
+                dump({"source": cls._avatar_src, "threshold": w["avatar_db"],
+                      "muted": not cls._avatar_src or bool(cls._mic_muted)}, f)
+            os.replace(p + ".tmp", p)
+        except OSError as e:
+            logger.warning(f"[avatar] état : {e!r}")
+
+    @classmethod
+    async def set_avatar_image(cls, slot, path=""):
+        """Copie l'image choisie (PNG seulement) ; chemin vide = la retirer."""
+        if slot not in cls._AVATAR_SLOTS:
+            return {"ok": False, "error": "invalid"}
+        dst = os.path.join(cls._avatar_dir(), slot + ".png")
+        try:
+            if not path:
+                if os.path.exists(dst):
+                    os.unlink(dst)
+            else:
+                if not os.path.isfile(path) or not _load_overlay_module("avatar_feed").png_size(path):
+                    return {"ok": False, "error": "not_png"}
+                if os.path.getsize(path) > cls._AVATAR_MAX_BYTES:
+                    return {"ok": False, "error": "too_big"}
+                os.makedirs(cls._avatar_dir(), exist_ok=True)
+                shutil.copyfile(path, dst + ".tmp")
+                os.replace(dst + ".tmp", dst)
+        except OSError as e:
+            logger.warning(f"[avatar] {slot} : {e!r}")
+            return {"ok": False, "error": "failed"}
+        return {"ok": True, **await cls.get_avatar()}
+
+    @classmethod
+    async def get_avatar(cls):
+        """Vignettes des images choisies, pour le menu."""
+        from asyncio import gather
+        have = cls._avatar_images()
+        thumbs = await gather(*(cls._avatar_thumb(p) for p in have.values()))
+        return {"images": dict(zip(have, thumbs)), "ready": cls._avatar_ready()}
+
+    @classmethod
+    async def get_home(cls):
+        """Point de départ du sélecteur de fichiers."""
+        return os.path.expanduser("~")
+
+    @staticmethod
+    async def _avatar_thumb(path):
+        from asyncio import create_subprocess_exec, wait_for
+        from base64 import b64encode
+        from subprocess import PIPE, DEVNULL
+        p = None
+        try:
+            p = await create_subprocess_exec(
+                "ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-i", path,
+                "-frames:v", "1", "-vf", "scale=128:128:force_original_aspect_ratio=decrease",
+                "-c:v", "png", "-f", "image2pipe", "pipe:1",
+                stdin=DEVNULL, stdout=PIPE, stderr=DEVNULL, env=bcenv.user_env())
+            data, _ = await wait_for(p.communicate(), 10)
+            return "data:image/png;base64," + b64encode(data).decode() if data else ""
+        except Exception as e:
+            logger.warning(f"[avatar] vignette : {e!r}")
+            return ""
+        finally:
+            if p is not None and p.returncode is None:
+                p.kill()
 
     @classmethod
     async def _watch_cam_relay(cls, p, first):
@@ -2598,7 +2717,7 @@ class Plugin:
 
     @classmethod
     def _webcam_overlay(cls, idx, cap_w, cap_h, pos, size, zmq_port=None, preview=None,
-                        full_w=None, full=False):
+                        full_w=None, full=False, avatar=False):
         """Graphe d'incrustation : la webcam réduite à `size` % de la largeur de
         l'image, posée dans le coin choisi avec une petite marge. Avec
         `zmq_port`, ffmpeg écoute en local pour masquer la webcam pendant
@@ -2614,6 +2733,16 @@ class Plugin:
         # Aperçu pour le streamer : une copie réduite à 15 i/s, en BGRA, sortie [pv].
         pv = (f",split=2[cam][cpv];[cpv]fps=15,scale={preview[0]}:{preview[1]},format=bgra[pv];"
               if preview else "[cam];")
+        if avatar:
+            # #18 : images RVBA déjà à leur taille finale, posées au bord du bas.
+            # L'aperçu attend des couleurs déjà multipliées par la transparence.
+            if pos[0] == "b":
+                y = "H-h"
+            pv = (f",split=2[cam][cpv];[cpv]fps=15,scale={preview[0]}:{preview[1]},format=gbrap,"
+                  f"premultiply=inplace=1,format=bgra[pv];" if preview else "[cam];")
+            return (f"[{idx}:v]setpts=PTS-STARTPTS,format=yuva422p{zmq}{pv}"
+                    f"[0:v]setpts=PTS-STARTPTS,format=yuv422p[scr];"
+                    f"[scr][cam]overlay@bccam=x={x}:y={y}:eof_action=pass:format=yuv422")
         if full_w:
             # #24 : la taille change en direct par une seule commande (largeur de
             # bcsize) ; la hauteur et la position en découlent, donc aucune image
@@ -2730,7 +2859,8 @@ class Plugin:
             tmp = d / "state.json.tmp"
             tmp.write_text(json_dumps({
                 "w": w, "h": h, "pos": st.get("pos", "br"),
-                "size": st.get("size", 25),
+                "size": cls._avatar_pct or st.get("size", 25),
+                "flush": cls._avatar_pct is not None,
                 "full": bool(cls._cam_full and cls._cam_full_w),
                 "opacity": cls._clamp_opacity(st.get("opacity"))}))
             tmp.replace(d / "state.json")
@@ -2763,6 +2893,7 @@ class Plugin:
             env = dict(bcenv.user_env())
             env.update(bcenv.steam_display_env())
             env.setdefault("DISPLAY", ":0")
+            env["BONECAST_LIVE_BAR"] = cls._livebar_path()
             cls._cam_preview_proc = await create_subprocess_exec(
                 sys_python(), str(script), "--cam-preview", "--state-dir", cls._cam_preview_dir(),
                 env=env, stdin=DEVNULL, stdout=PIPE, stderr=PIPE)
@@ -2821,6 +2952,12 @@ class Plugin:
         w["opacity"] = cls._clamp_opacity(w["opacity"])
         for k in ("on", "preview", "full", "full_start"):
             w[k] = bool(w[k])
+        if w["source"] != "avatar":
+            w["source"] = "camera"
+        try:
+            w["avatar_db"] = max(cls._AVATAR_DB[0], min(cls._AVATAR_DB[1], int(w["avatar_db"])))
+        except (TypeError, ValueError):
+            w["avatar_db"] = cls._WEBCAM_DEFAULTS["avatar_db"]
         raw = w["full_buttons"] if isinstance(w["full_buttons"], list) else []
         w["full_buttons"] = sorted({b for b in raw if isinstance(b, int)})
         return w
@@ -2831,6 +2968,10 @@ class Plugin:
         streaming = cls._stream_proc is not None and cls._stream_proc.returncode is None
         return {"found": bool(cam), "name": (cam or {}).get("name", ""),
                 "settings": cls._webcam_cfg(), "streaming": streaming,
+                "avatar_ready": cls._avatar_ready(),
+                # #18 : ce qui est VRAIMENT dans le live en cours
+                "live_source": ("avatar" if cls._avatar_pct is not None else "camera")
+                if cls._webcam_in_live() else None,
                 "live": cls._webcam_in_live(),
                 "full_ready": cls._webcam_in_live() and bool(cls._cam_full_w),
                 "full": cls._webcam_in_live() and bool(cls._cam_full and cls._cam_full_w),
@@ -2864,6 +3005,7 @@ class Plugin:
         if cls._cam_zmq_port and w["on"] != was_on and not cls._brb_on:
             live = await cls._webcam_show(cls._webcam_visible(w))
         await cls._apply_cam_preview(w)
+        cls._write_avatar_state(w)               # sensibilité appliquée tout de suite
         cls._pad_refresh()
         return {"ok": True, "settings": w, "live": live or cls._webcam_in_live()}
 
@@ -3109,7 +3251,30 @@ class Plugin:
         cam = cin = cam_mode = cam_size = cam_rfd = cam_wfd = None
         size = wc["size"]
         cls._cam_full_w = None
-        if wc["on"]:
+        cls._avatar_pct = cls._avatar_src = None
+        av_imgs = cls._avatar_images() if wc["source"] == "avatar" else {}
+        av_argv = None
+        if wc["on"] and wc["source"] == "avatar":
+            # #18 : l'avatar prend la place de la caméra (même entrée de ffmpeg).
+            av = _load_overlay_module("avatar_feed")
+            av_px = av.png_size(av_imgs.get("idle", "")) if cls._avatar_ready() else None
+            if av_px:
+                wc = {**wc, "full": False}
+                cam_size = av.box(av_px, (cap_w, cap_h), size)
+                cls._avatar_pct = cam_size[0] * 100 / cap_w
+                cam_rfd, cam_wfd = os.pipe()
+                cin = [*tq, "-use_wallclock_as_timestamps", "1",
+                       "-probesize", "2048", "-analyzeduration", "0",
+                       "-f", "rawvideo", "-pix_fmt", "rgba",
+                       "-video_size", f"{cam_size[0]}x{cam_size[1]}",
+                       "-framerate", "30", "-i", f"pipe:{cam_rfd}"]
+                av_argv = [str(av.__file__), "--size", f"{cam_size[0]}x{cam_size[1]}",
+                           "--state", cls._avatar_state_path()]
+                for k, f in av_imgs.items():
+                    av_argv += ["--" + k.replace("_", "-"), f]
+            else:
+                logger.warning("[avatar] images manquantes : live sans avatar")
+        elif wc["on"]:
             cam = cls._find_webcam()
             # #24 : le plein écran demande une caméra lue en 720p ; sans lui, on
             # garde la petite image, plus légère.
@@ -3203,9 +3368,10 @@ class Plugin:
             cam_graph = cls._webcam_overlay(1, cap_w, cap_h,
                                             wc["pos"], size, cls._cam_zmq_port,
                                             (pw, ph), (cls._cam_full_w or (0, None))[1],
-                                            bool(cls._cam_full))
-            logger.info(f"[webcam] {cam['name']} ({cam['dev']}) {cam_mode[0]} {cam_mode[1][0]}x{cam_mode[1][1]} "
-                        f"coin={wc['pos']} {size}%")
+                                            bool(cls._cam_full), avatar=bool(av_argv))
+            what = (f"avatar {len(av_imgs)} images {cam_size[0]}x{cam_size[1]}" if av_argv else
+                    f"{cam['name']} ({cam['dev']}) {cam_mode[0]} {cam_mode[1][0]}x{cam_mode[1][1]}")
+            logger.info(f"[webcam] {what} coin={wc['pos']} {size}%")
         # Vidéo : encodeur matériel (NVENC/VAAPI) si dispo/choisi, sinon logiciel x264.
         VF = "\0vf"                            # emplacement du graphe, remplacé plus bas
         if enc == "nvenc":
@@ -3315,7 +3481,12 @@ class Plugin:
             # écrit dans l'autre bout ; le parent ferme ses deux copies ensuite,
             # sinon ffmpeg ne verrait jamais la fin du flux.
             if cin:
-                await cls._start_cam_relay(cam_wfd, cam, cam_mode, cam_size)
+                if av_argv:
+                    cls._avatar_src = mic_src
+                    cls._mic_muted = not mic_on
+                    cls._write_avatar_state(wc)
+                await cls._start_cam_relay(
+                    cam_wfd, av_argv or cls._cam_relay_argv(cam, cam_mode, cam_size))
                 os.close(cam_wfd); cam_wfd = None
             cls._stream_proc = await create_subprocess_exec(
                 *args, stdin=rfd, stdout=PIPE, stderr=PIPE, env=stream_env,
@@ -3345,6 +3516,7 @@ class Plugin:
             if mic_src:
                 cls._mic_active = True
                 cls._mic_muted = not mic_on
+                cls._write_avatar_state(wc)
                 create_task(cls._discover_mic_so(mic_src, cls._stream_proc.pid))
             cls._stream_platform = want
             cls._stream_started = time()
@@ -3357,6 +3529,7 @@ class Plugin:
                 await cls._start_cam_preview(wc)
             logger.info(f"[stream] démarré : {want}")
             cls._pad_refresh()                   # #30, #24 : raccourcis manette
+            cls._livebar_refresh()               # #7 : pastille « en direct »
             if not record_only:
                 create_task(cls._overlay_follow_live(want))
             return {"ok": True}
@@ -3412,6 +3585,7 @@ class Plugin:
             return
         await cls._teardown_stream()
         cls._resume = {"platform": plat, "until": until}
+        cls._livebar_refresh()                   # pastille rouge pendant la coupure
         cls._resume_until_prev = until
         logger.info(f"[stream] reprise auto : {plat}, jusqu'à {int(until - now)} s")
         create_task(cls._auto_resume(cls._resume))
@@ -3883,6 +4057,152 @@ class Plugin:
         except Exception as e:
             logger.warning(f"[overlay] suivre le live : {e!r}")
 
+    # ── Pastille « en direct » au-dessus du jeu (BoneCast #7) ────────────────
+    # gamescope ne montre qu'une fenêtre overlay à la fois : la pastille est
+    # peinte par celle que BoneCast a déjà ouverte (chat, aperçu webcam, lives
+    # regardés) et n'a la sienne que s'il n'y en a aucune. Seul le streamer la
+    # voit, et seulement pendant un live (pas un simple enregistrement).
+    @classmethod
+    def _livebar_path(cls):
+        return os.path.join(cls._cam_preview_dir(), "livebar.json")
+
+    @classmethod
+    def _livebar_cfg(cls, cfg=None):
+        cfg = cls._load_cfg() if cfg is None else cfg
+        b = {**cls._LIVEBAR_DEFAULTS, **(cfg.get("livebar") or {})}
+        for k in ("on", "status", "timer"):
+            b[k] = bool(b[k])
+        if b["pos"] not in cls._LIVEBAR_POS:
+            b["pos"] = "tc"
+        try:
+            b["opacity"] = max(0.1, min(1.0, float(b["opacity"])))
+        except (TypeError, ValueError):
+            b["opacity"] = cls._LIVEBAR_DEFAULTS["opacity"]
+        return b
+
+    @classmethod
+    async def set_livebar(cls, settings=None):
+        cfg = cls._load_cfg()
+        b = cls._livebar_cfg(cfg)
+        if isinstance(settings, dict):
+            b.update({k: settings[k] for k in cls._LIVEBAR_DEFAULTS if settings.get(k) is not None})
+        cfg["livebar"] = b
+        cls._save_cfg(cfg)
+        b = cls._livebar_cfg(cfg)
+        cls._livebar_refresh()
+        return {"ok": True, "livebar": b}
+
+    @classmethod
+    def _livebar_wanted(cls, b):
+        return b["on"] and (b["status"] or b["timer"]) \
+            and (cls._live_platform() is not None or cls._resume is not None)
+
+    @classmethod
+    def _livebar_refresh(cls):
+        """Lance le suivi s'il le faut ; un suivi déjà lancé se réveille."""
+        from asyncio import Event
+        if cls._livebar_wake is not None:
+            cls._livebar_wake.set()
+        if (cls._livebar_task is None or cls._livebar_task.done()) \
+                and cls._livebar_wanted(cls._livebar_cfg()):
+            cls._livebar_wake = Event()
+            cls._livebar_task = create_task(cls._livebar_loop())
+
+    _livebar_wake = None
+
+    @classmethod
+    def _write_livebar(cls, st):
+        p = cls._livebar_path()
+        try:
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            with open(p + ".tmp", "w", encoding="utf-8") as f:
+                dump(st, f)
+            os.replace(p + ".tmp", p)
+        except OSError as e:
+            logger.warning(f"[livebar] {e!r}")
+
+    @classmethod
+    async def _livebar_loop(cls, every=2.0):
+        from asyncio import wait_for
+        level = _load_overlay_module("live_bar").health_level
+        audio, audio_at, since, failed = {}, 0.0, None, False
+        try:
+            while cls._livebar_wanted(b := cls._livebar_cfg()):
+                cls._livebar_wake.clear()
+                now = time()
+                if cls._live_platform() is None:
+                    health = {"has_data": True, "stale": True}     # reconnexion = rouge
+                else:
+                    since = cls._stream_started
+                    if b["status"] and now - audio_at >= 10:
+                        audio_at = now                             # plus coûteux : moins souvent
+                        audio = await cls._audio_health(cls._stream_proc.pid) \
+                            if cls._stream_proc is not None else {}
+                    h = cls._stream_health or {}
+                    health = {**h, "has_data": bool(h), "audio": audio,
+                              "stale": bool(h) and now - h.get("at", now) > 6,
+                              "drop_rate": h.get("drop"), "cpu_cores": os.cpu_count() or 1,
+                              "gpu": cls._gpu_busy() if cls._stream_enc in ("vaapi", "nvenc") else None}
+                cls._write_livebar({"visible": True, "at": time(), "started": since,
+                                    "level": level(health), "pos": b["pos"], "opacity": b["opacity"],
+                                    "status": b["status"], "timer": b["timer"]})
+                await cls._livebar_window()
+                try:
+                    await wait_for(cls._livebar_wake.wait(), every)
+                except Exception:
+                    pass
+        except Exception as e:
+            failed = True
+            logger.warning(f"[livebar] {e!r}")
+        finally:
+            cls._write_livebar({"visible": False})
+            await cls._stop_livebar_window()
+        # Un live relancé pendant la fermeture : on repart.
+        if not failed and cls._livebar_wanted(cls._livebar_cfg()):
+            cls._livebar_task = create_task(cls._livebar_loop())
+
+    @classmethod
+    async def _livebar_window(cls):
+        """Ouvre la fenêtre de la pastille, ou la ferme si une autre la peint.
+        Celle de Steamcord (voix, POV) garde la place : la pastille attend."""
+        others = (cls._overlay_proc, cls._watch_proc, cls._cam_preview_proc)
+        if any(p is not None and p.returncode is None for p in others) \
+                or cls._steamcord_overlay_running():
+            await cls._stop_livebar_window()
+            return
+        p = cls._livebar_proc
+        if p is not None and p.returncode is None:
+            return
+        from asyncio import create_subprocess_exec
+        from subprocess import PIPE, DEVNULL
+        script = Path(DECKY_PLUGIN_DIR) / "watch_overlay.py"
+        if not script.exists():
+            script = Path(DECKY_PLUGIN_DIR) / "defaults" / "watch_overlay.py"
+        env = dict(bcenv.user_env())
+        env.update(bcenv.steam_display_env())
+        env.setdefault("DISPLAY", ":0")
+        env["BONECAST_LIVE_BAR"] = cls._livebar_path()
+        cls._livebar_proc = await create_subprocess_exec(
+            sys_python(), str(script), "--live-bar", "--state-dir", cls._cam_preview_dir(),
+            env=env, stdin=DEVNULL, stdout=PIPE, stderr=PIPE)
+        create_task(stream_watcher(cls._livebar_proc.stdout, prefix="[livebar]"))
+        create_task(stream_watcher(cls._livebar_proc.stderr, True, prefix="[livebar]"))
+
+    @classmethod
+    async def _stop_livebar_window(cls):
+        from asyncio import wait_for
+        p = cls._livebar_proc
+        cls._livebar_proc = None
+        if p is not None and p.returncode is None:
+            try:
+                p.terminate()
+                await wait_for(p.wait(), timeout=3)
+            except Exception:
+                try:
+                    p.kill()
+                except ProcessLookupError:
+                    pass
+
     @classmethod
     async def set_ui_locale(cls, locale="en"):
         """Langue du QAM, reprise par les textes de l'overlay du chat (#14)."""
@@ -3905,6 +4225,7 @@ class Plugin:
         if cls._mic_so_idx is not None:
             await cls._pactl("set-source-output-mute", str(cls._mic_so_idx),
                              "1" if cls._mic_muted else "0")
+        cls._write_avatar_state()
         logger.info(f"[mic] mute={cls._mic_muted} (so={cls._mic_so_idx})")
         return {"ok": True, "muted": cls._mic_muted}
 
@@ -4076,6 +4397,7 @@ class Plugin:
         cls._resume_until_prev = 0.0
         was = cls._stream_platform or (resuming or {}).get("platform")
         rec = await cls._teardown_stream()
+        cls._livebar_refresh()                   # live fini : la pastille se ferme
         if cls._overlay_auto:
             cls._overlay_auto = False
             await cls.stop_overlay()
@@ -4100,6 +4422,7 @@ class Plugin:
         cls._stream_platform = None
         await cls._stop_cam_preview()
         cls._cam_preview_size = None
+        cls._avatar_pct = cls._avatar_src = None
         cls._clear_cam_frame()
         # La capture s'arrête AVANT ffmpeg : sinon ffmpeg ferme le tuyau, et le
         # feeder se retrouve à quitter au milieu d'une image (gamescope SIGSEGV,
@@ -4328,6 +4651,11 @@ class Plugin:
         try:
             if cls._cam_preview_proc and cls._cam_preview_proc.returncode is None:
                 cls._cam_preview_proc.terminate()
+        except Exception:
+            pass
+        try:
+            if cls._livebar_proc and cls._livebar_proc.returncode is None:
+                cls._livebar_proc.terminate()
         except Exception:
             pass
         try:

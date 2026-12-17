@@ -34,6 +34,16 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import twitch_hls  # noqa: E402
 
 
+def attach_live_bar(widget):
+    """BoneCast #7 : pastille « en direct », peinte par la fenêtre ouverte."""
+    try:
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "twitch_overlay"))
+        import live_bar
+        live_bar.attach(widget)
+    except Exception as e:
+        print(f"[livebar] {e!r}", flush=True)
+
+
 # ── Atomes gamescope ────────────────────────────────────────────────────────
 def set_overlay_atom(xid):
     """GAMESCOPE_EXTERNAL_OVERLAY=1 + type OSD, en ctypes.
@@ -670,6 +680,7 @@ class WatchOverlay:
 
         self.area = Gtk.DrawingArea()
         self.area.connect("draw", self.on_draw)
+        attach_live_bar(self.area)
         win.add(self.area)
 
         def on_realize(_w):
@@ -767,7 +778,8 @@ class CamPreview:
             return False
         self.frame_mtime = m
         self.frames += 1
-        # BGRA little endian = cairo ARGB32 ; the camera has no transparency.
+        # BGRA little endian = cairo ARGB32 ; the camera has no transparency and
+        # the avatar's pixels are already multiplied by theirs.
         self.surf = cairo.ImageSurface.create_for_data(
             data, cairo.FORMAT_ARGB32, w, h, w * 4)
         return True
@@ -783,7 +795,9 @@ class CamPreview:
         m = max(4, int(self.sh * 0.025))
         pos = self.state.get("pos", "br")
         x = m if pos.endswith("l") else self.sw - dw - m
-        y = {"t": m, "m": (self.sh - dh) // 2}.get(pos[:1], self.sh - dh - m)
+        # #18 : un avatar posé en bas touche le bord, comme sur le stream.
+        low = 0 if self.state.get("flush") else m
+        y = {"t": m, "m": (self.sh - dh) // 2}.get(pos[:1], self.sh - dh - low)
         return x, y, dw, dh
 
     def on_draw(self, _w, cr):
@@ -839,6 +853,7 @@ class CamPreview:
         win.set_default_size(self.sw, self.sh)
         self.area = Gtk.DrawingArea()
         self.area.connect("draw", self.on_draw)
+        attach_live_bar(self.area)
         win.add(self.area)
 
         def on_realize(_w):
@@ -860,6 +875,17 @@ class CamPreview:
         for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
             GLib.unix_signal_add(GLib.PRIORITY_HIGH, sig, _bye)
         Gtk.main()
+
+
+class EmptyOverlay(CamPreview):
+    """Fenêtre vide, pour la pastille « en direct » quand BoneCast n'en a pas
+    d'autre à l'écran (BoneCast #7)."""
+
+    def read_state(self):
+        pass
+
+    def tick(self):
+        return False
 
 
 def take_instance_lock(state_dir):
@@ -893,11 +919,17 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--cam-preview", action="store_true",
                     help="aperçu de la webcam (state.json + frame.raw dans --state-dir)")
+    ap.add_argument("--live-bar", action="store_true",
+                    help="pastille « en direct » seule (BONECAST_LIVE_BAR)")
     ap.add_argument("--state-dir", default=os.path.expanduser(
         "~/.local/share/bonecast/watch"))
     ap.add_argument("--config", default="",
                     help="json de compte BoneCast (token OAuth → moins de pubs)")
     a = ap.parse_args()
+    if a.live_bar:
+        os.environ.setdefault("DISPLAY", ":0")
+        EmptyOverlay(a.state_dir).run()
+        raise SystemExit(0)
     if a.cam_preview:
         run_cam_preview(a.state_dir)
         raise SystemExit(0)

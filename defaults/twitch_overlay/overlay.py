@@ -179,6 +179,12 @@ def main():
     s.set_property("allow-universal-access-from-file-urls", False)
     wv.load_uri("file://" + CHAT_HTML + "?channel=" + channel)
     win.add(wv)
+    try:
+        sys.path.insert(0, HERE)
+        import live_bar                          # #7 : pastille « en direct »
+        live_bar.attach(wv)
+    except Exception as e:
+        print("[livebar]", repr(e), flush=True)
 
     def on_map(_w):
         gdk_win = win.get_window()

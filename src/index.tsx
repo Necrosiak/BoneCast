@@ -21,6 +21,7 @@ import {
   IcLogout, IcMic, IcMicMute, IcRefresh, IcSave, IcSend,
 } from "./components/Icons";
 import { CARD, Fold, Kit, MUTED, PanelSection, PanelSectionRow, Plain, SliderField, TextField, ToggleField } from "./components/Kit";
+import { AvatarPicker } from "./components/AvatarPicker";
 import { StatusCard } from "./components/StatusCard";
 import { focusHalo, ActionCard, TWITCH, TWITCH_TEXT, YOUTUBE, CUSTOM, DANGER } from "./components/Styled";
 import { t, currentLocale } from "./i18n";
@@ -335,7 +336,7 @@ function StatusBox() {
       : short(isStreamPlatform(platform) ? platform : lastStreamPlatform())}
     health={st.dot} healthText={live || rec ? t("health_" + st.dot) : ""}
     mic={{ label: t("health_mic"), text: t(st.mic.key), level: st.mic.level }}
-    cam={{ label: t("sec_webcam"), text: t(st.cam.key), level: st.cam.level }}
+    cam={{ label: t(cam?.live_source === "avatar" ? "sec_avatar" : "sec_webcam"), text: t(st.cam.key), level: st.cam.level }}
     micDevice={live || rec ? health?.audio?.mic?.device : null} />;
 }
 
@@ -1436,19 +1437,40 @@ function WebcamSection() {
   const push = (patch: any) =>
     setW((prev: any) => { const next = { ...prev, ...patch };
       call("set_webcam_settings", next).catch(() => {}); return next; });
+  const avatar = w.source === "avatar";
   return (
-    <PanelSection title={t("sec_webcam")} icon={<IcCam />}>
+    <PanelSection title={t(avatar ? "sec_avatar" : "sec_webcam")} icon={<IcCam />}>
       <PanelSectionRow>
-        <ToggleField label={t("webcam_add")} checked={!!w.on}
-          description={cam && !cam.found ? t("webcam_none")
+        <DropdownItem label={t("cam_source")} selectedOption={w.source || "camera"}
+          rgOptions={[
+            { data: "camera", label: t("cam_source_camera") }, { data: "avatar", label: t("cam_source_avatar") },
+          ]} onChange={(e: any) => push({ source: e.data })} />
+      </PanelSectionRow>
+      <PanelSectionRow>
+        <ToggleField label={t(avatar ? "avatar_add" : "webcam_add")} checked={!!w.on}
+          description={avatar ? t("avatar_add_desc")
+            : cam && !cam.found ? t("webcam_none")
             : cam?.name ? `${t("webcam_add_desc")} — ${t("webcam_found", { name: cam.name })}`
             : t("webcam_add_desc")}
           onChange={(v: boolean) => push({ on: v })} bottomSeparator="none" />
       </PanelSectionRow>
+      {/* #18 : avatar PNG, à la même place et à la même taille que la webcam. */}
+      {avatar && !!w.on && (
+        <>
+          <PanelSectionRow><AvatarPicker /></PanelSectionRow>
+          <PanelSectionRow>
+            <SliderField label={t("avatar_threshold", { v: w.avatar_db ?? -38 })}
+              value={(w.avatar_db ?? -38) + 60} min={0} max={45} step={1}
+              showValue={false} bottomSeparator="none"
+              onChange={(v: number) => push({ avatar_db: v - 60 })} />
+            <div style={{ fontSize: 11, color: MUTED, lineHeight: 1.4, margin: "0 2px" }}>{t("avatar_threshold_desc")}</div>
+          </PanelSectionRow>
+        </>
+      )}
       {!!w.on && (
         <>
           <PanelSectionRow>
-            <DropdownItem label={t("webcam_pos")} selectedOption={w.pos}
+            <DropdownItem label={t(avatar ? "avatar_pos" : "webcam_pos")} selectedOption={w.pos}
               rgOptions={[
                 { data: "tl", label: t("pos_tl") }, { data: "tr", label: t("pos_tr") },
                 { data: "ml", label: t("pos_ml") }, { data: "mr", label: t("pos_mr") },
@@ -1456,14 +1478,14 @@ function WebcamSection() {
               ]} onChange={(e: any) => push({ pos: e.data })} />
           </PanelSectionRow>
           <PanelSectionRow>
-            <DropdownItem label={t("webcam_size")} selectedOption={w.size}
+            <DropdownItem label={t(avatar ? "avatar_size" : "webcam_size")} selectedOption={w.size}
               rgOptions={[
                 { data: 15, label: t("webcam_s") }, { data: 20, label: t("webcam_m") },
                 { data: 25, label: t("webcam_l") }, { data: 33, label: t("webcam_xl") },
               ]} onChange={(e: any) => push({ size: e.data })} />
           </PanelSectionRow>
           <PanelSectionRow>
-            <ToggleField label={t("webcam_preview")} checked={!!w.preview}
+            <ToggleField label={t(avatar ? "avatar_preview" : "webcam_preview")} checked={!!w.preview}
               description={t("webcam_preview_desc")}
               onChange={(v: boolean) => push({ preview: v })} bottomSeparator="none" />
           </PanelSectionRow>
@@ -1476,11 +1498,11 @@ function WebcamSection() {
             </PanelSectionRow>
           )}
           {/* #24 : webcam plein écran, en option (la caméra est alors lue en 720p). */}
-          <PanelSectionRow>
+          {!avatar && <PanelSectionRow>
             <ToggleField label={t("webcam_full")} checked={!!w.full} description={t("webcam_full_desc")}
               onChange={(v: boolean) => push({ full: v })} bottomSeparator="none" />
-          </PanelSectionRow>
-          {!!w.full && (
+          </PanelSectionRow>}
+          {!avatar && !!w.full && (
             <>
               <PanelSectionRow>
                 <ToggleField label={t("webcam_full_start")} checked={!!w.full_start}
@@ -1508,14 +1530,17 @@ function WebcamQuick() {
   const [cam, setCam] = useState<any>(null);
   const load = () => call<[], any>("get_webcam").then((c: any) => setCam(c || null)).catch(() => {});
   useEffect(() => { load(); const id = setInterval(load, 5000); return () => clearInterval(id); }, []);
-  if (!cam?.found && !cam?.lost) return null;
+  const avatar = cam?.settings?.source === "avatar";
+  if (avatar ? !cam.avatar_ready : !cam?.found && !cam?.lost) return null;
   const on = !!cam.settings?.on;
-  const desc = cam.lost ? t("webcam_lost") : cam.streaming && !cam.live && on ? t("webcam_next_live")
+  // Seule l'image partie avec le live peut être coupée ou remise en direct.
+  const other = cam.streaming && on && (!cam.live || cam.live_source !== cam.settings?.source);
+  const desc = avatar ? (other ? t("webcam_next_live") : t("avatar_add_desc")) : cam.lost ? t("webcam_lost") : other ? t("webcam_next_live")
     : `${t("webcam_found", { name: cam.name })} — ${t("webcam_more_in_config")}`;
   return (
-    <PanelSection title={t("sec_webcam")} icon={<IcCam />}>
+    <PanelSection title={t(avatar ? "sec_avatar" : "sec_webcam")} icon={<IcCam />}>
       <PanelSectionRow>
-        <ToggleField label={t("webcam_add")} checked={on} description={desc} bottomSeparator="none"
+        <ToggleField label={t(avatar ? "avatar_add" : "webcam_add")} checked={on} description={desc} bottomSeparator="none"
           onChange={(v: boolean) => {
             setCam((c: any) => ({ ...c, settings: { ...c.settings, on: v } }));
             call<[any], any>("set_webcam_settings", { on: v })
@@ -1523,6 +1548,48 @@ function WebcamQuick() {
               .catch(() => {});
           }} />
       </PanelSectionRow>
+    </PanelSection>
+  );
+}
+
+// #7 : pastille « en direct » par-dessus le jeu, visible par le streamer seul.
+function LiveBarSection() {
+  const [b, setB] = useState<any>({ on: false, pos: "tc", status: true, timer: true, opacity: 0.7 });
+  useEffect(() => {
+    call<[], any>("get_config").then((c: any) => c?.livebar && setB(c.livebar)).catch(() => {});
+  }, []);
+  const push = (patch: any) =>
+    setB((prev: any) => { const next = { ...prev, ...patch };
+      call("set_livebar", next).catch(() => {}); return next; });
+  return (
+    <PanelSection title={t("sec_livebar")} icon={<IcBroadcast />}>
+      <PanelSectionRow>
+        <ToggleField label={t("livebar_on")} description={t("livebar_desc")} checked={!!b.on}
+          onChange={(v: boolean) => push({ on: v })} bottomSeparator="none" />
+      </PanelSectionRow>
+      {!!b.on && (
+        <>
+          <PanelSectionRow>
+            <DropdownItem label={t("position")} selectedOption={b.pos}
+              rgOptions={["tl", "tc", "tr", "bl", "bc", "br"].map(p => ({ data: p, label: t("pos_" + p) }))}
+              onChange={(e: any) => push({ pos: e.data })} />
+          </PanelSectionRow>
+          <PanelSectionRow>
+            <ToggleField label={t("livebar_status")} checked={!!b.status}
+              onChange={(v: boolean) => push({ status: v })} bottomSeparator="none" />
+          </PanelSectionRow>
+          <PanelSectionRow>
+            <ToggleField label={t("livebar_timer")} checked={!!b.timer}
+              onChange={(v: boolean) => push({ timer: v })} bottomSeparator="none" />
+          </PanelSectionRow>
+          <PanelSectionRow>
+            <SliderField label={t("livebar_opacity", { v: Math.round(b.opacity * 100) })}
+              value={Math.round(b.opacity * 100)} min={10} max={100} step={5}
+              showValue={false} bottomSeparator="none"
+              onChange={(v: number) => push({ opacity: v / 100 })} />
+          </PanelSectionRow>
+        </>
+      )}
     </PanelSection>
   );
 }
@@ -1789,6 +1856,7 @@ function ConfigSection({ expanded }: { expanded?: boolean }) {
         </ActionCard>
       </Plain>}
       <WebcamSection />
+      <LiveBarSection />
       <StreamCommonSection />
       <MenuEntrySection />
       <AccountsSection />
