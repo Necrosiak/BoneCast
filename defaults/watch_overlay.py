@@ -803,6 +803,13 @@ class CamPreview:
         cr.get_source().set_filter(cairo.FILTER_BILINEAR)
         cr.paint_with_alpha(alpha)
         cr.restore()
+        if self.state.get("full"):
+            # BoneCast #24 : cadre rouge = la webcam est en plein écran à l'antenne.
+            b = max(3, int(self.sh * 0.005))
+            cr.set_source_rgba(0.93, 0.18, 0.22, 1)
+            cr.set_line_width(b)
+            cr.rectangle(x + b / 2, y + b / 2, dw - b, dh - b)
+            cr.stroke()
         return False
 
     def tick(self):

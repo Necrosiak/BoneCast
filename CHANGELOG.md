@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.11.0 — 2026-12-17
+
+### New
+
+- **Fullscreen webcam, with a controller shortcut.** During a live or a recording, switch from the normal layout to your camera in fullscreen and back, with a button in the menu or a shortcut you choose, even in game. The live is not interrupted. You can also start every live in fullscreen. It is off by default: turn on "Fullscreen webcam" in Config, and it applies from the next live ([#24](https://github.com/Necrosiak/BoneCast/issues/24)).
+- The camera always covers the whole picture, and the game does not come back on its own: if the camera unplugs while it is in fullscreen, its last image stays until you switch back.
+- The webcam preview, which only you see, has a red frame while your viewers see the camera in fullscreen.
+
+### Fixes
+
+- **The controller shortcut mixed up X and Y** on Xbox-style controllers, including 8BitDo ones and the virtual controller Steam creates. A+X was read as A+Y, so the clip shortcut never worked ([#30](https://github.com/Necrosiak/BoneCast/issues/30)). If you worked around this by choosing the other button, set your shortcut again.
+- **The back paddles of the 8BitDo Ultimate 2C** are now read in game as L4 and R4 ([#30](https://github.com/Necrosiak/BoneCast/issues/30)).
+
+Validation: all Python and JavaScript tests, type check and build pass. The settings were checked on screen on a BC-250 in Game Mode. Switching was tested there with the real FFmpeg pipeline and a simulated camera: no frame was lost, and alerts, the pause screen and a lost camera behaved as described. It used about 20 % more of one CPU core with the option on. Not yet tested: a real webcam, a real live, and a real 8BitDo controller (its button layout comes from the SDL controller database).
+
 ## 0.10.0 — 2026-12-17
 
 ### Fixes

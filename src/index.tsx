@@ -84,6 +84,56 @@ function TitleEditor({ placeholder, color, onSave }: {
   );
 }
 
+// Raccourci manette (#30 clip, #24 webcam plein écran) : capture, effacement et
+// message d'erreur. `save` reçoit la liste des boutons ([] = effacer).
+function ShortcutSetting({ label, desc, buttons, color, save }: {
+  label: string; desc: string; buttons: number[]; color: string; save: (ids: number[]) => Promise<any>;
+}) {
+  const [capturing, setCapturing] = useState(false);
+  const [msg, setMsg] = useState("");
+  const store = async (ids: number[]) => {
+    const r = await save(ids);
+    if (!r?.ok) setMsg(r?.error === "unsupported" ? t("clip_shortcut_unsupported", { b: buttonsLabel(ids) })
+      : r?.error === "taken" ? t("shortcut_taken") : t("err_generic"));
+  };
+  return (
+    <>
+      <PanelSectionRow>
+        <div style={{ fontSize: 12, color: "#fff" }}>
+          {label} : <b>{capturing ? t("clip_shortcut_press")
+            : buttons.length ? buttonsLabel(buttons) : t("clip_shortcut_none")}</b>
+        </div>
+        <div style={{ fontSize: 10, opacity: 0.6, color: "#fff", marginTop: 2 }}>{desc}</div>
+      </PanelSectionRow>
+      <PanelSectionRow>
+        <Focusable flow-children="row" style={{ display: "flex", gap: 6, width: "100%" }}>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <ActionCard color={color} disabled={capturing} onClick={async () => {
+              setMsg(""); setCapturing(true);
+              const ids = await captureChord().promise;
+              setCapturing(false);
+              if (!ids) { setMsg(t("clip_shortcut_timeout")); return; }
+              if (ids.length > 4 || ids.some((b) => !PAD_SUPPORTED.has(b))) {
+                setMsg(t("clip_shortcut_unsupported", { b: buttonsLabel(ids) }));
+                return;
+              }
+              await store(ids);
+            }}>
+              {capturing ? "…" : t("clip_shortcut_set")}
+            </ActionCard>
+          </div>
+          {buttons.length > 0 && !capturing && (
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <ActionCard color={DANGER} onClick={() => { setMsg(""); store([]); }}>{t("custom_clear")}</ActionCard>
+            </div>
+          )}
+        </Focusable>
+      </PanelSectionRow>
+      {msg && <PanelSectionRow><div role="status" style={{ fontSize: 11, color: "#fff" }}>{msg}</div></PanelSectionRow>}
+    </>
+  );
+}
+
 // ── Réglages TWITCH : login OAuth + titre + clips ────────────────────────────
 function TwitchSection({ onChange }: { onChange: () => void }) {
   const [loggedIn, setLoggedIn] = useState(false);
@@ -94,8 +144,6 @@ function TwitchSection({ onChange }: { onChange: () => void }) {
   const [gameName, setGameName] = useState("");
   const [clipLen, setClipLen] = useState(30);          // #30 : durée des clips
   const [shortcut, setShortcut] = useState<number[]>([]);   // #30 : raccourci manette
-  const [capturing, setCapturing] = useState(false);
-  const [shortcutMsg, setShortcutMsg] = useState("");
   // device flow
   const [authing, setAuthing] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
@@ -194,49 +242,12 @@ function TwitchSection({ onChange }: { onChange: () => void }) {
           }} />
       </PanelSectionRow>
       {/* #30 : raccourci manette du clip, lu pendant le jeu par le backend. */}
-      <PanelSectionRow>
-        <div style={{ fontSize: 12, color: "#fff" }}>
-          {t("clip_shortcut")} : <b>{capturing ? t("clip_shortcut_press")
-            : shortcut.length ? buttonsLabel(shortcut) : t("clip_shortcut_none")}</b>
-        </div>
-        <div style={{ fontSize: 10, opacity: 0.6, color: "#fff", marginTop: 2 }}>
-          {t("clip_shortcut_desc")}
-        </div>
-      </PanelSectionRow>
-      <PanelSectionRow>
-        <Focusable flow-children="row" style={{ display: "flex", gap: 6, width: "100%" }}>
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <ActionCard color={TWITCH} disabled={capturing} onClick={async () => {
-              setShortcutMsg(""); setCapturing(true);
-              const ids = await captureChord().promise;
-              setCapturing(false);
-              if (!ids) { setShortcutMsg(t("clip_shortcut_timeout")); return; }
-              if (ids.length > 4 || ids.some((b) => !PAD_SUPPORTED.has(b))) {
-                setShortcutMsg(t("clip_shortcut_unsupported", { b: buttonsLabel(ids) }));
-                return;
-              }
-              const r: any = await call<[any], any>("set_clip_shortcut", { buttons: ids }).catch(() => null);
-              if (r?.ok) setShortcut(r.clip_shortcut?.buttons || ids);
-              else setShortcutMsg(r?.error === "unsupported"
-                ? t("clip_shortcut_unsupported", { b: buttonsLabel(ids) }) : t("err_generic"));
-            }}>
-              {capturing ? "…" : t("clip_shortcut_set")}
-            </ActionCard>
-          </div>
-          {shortcut.length > 0 && !capturing && (
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <ActionCard color={DANGER} onClick={async () => {
-                setShortcutMsg("");
-                const r: any = await call<[any], any>("set_clip_shortcut", { buttons: [] }).catch(() => null);
-                if (r?.ok) setShortcut([]);
-              }}>
-                {t("custom_clear")}
-              </ActionCard>
-            </div>
-          )}
-        </Focusable>
-      </PanelSectionRow>
-      {shortcutMsg && <PanelSectionRow><div style={{ fontSize: 11, color: "#fff" }}>{shortcutMsg}</div></PanelSectionRow>}
+      <ShortcutSetting label={t("clip_shortcut")} desc={t("clip_shortcut_desc")} color={TWITCH} buttons={shortcut}
+        save={async (ids) => {
+          const r: any = await call<[any], any>("set_clip_shortcut", { buttons: ids }).catch(() => null);
+          if (r?.ok) setShortcut(ids.length ? r.clip_shortcut?.buttons || ids : []);
+          return r;
+        }} />
       {!keySet && (
         <PanelSectionRow>
           <div style={{ fontSize: 11, opacity: 0.6, color: "#fff" }}>
@@ -404,6 +415,9 @@ function StreamControls({ platform, color, ready, beforeStart, clip }: {
   const [stMic, setStMic] = useState(false);
   const [brb, setBrb] = useState(false);
   const [brbBusy, setBrbBusy] = useState(false);
+  const [camReady, setCamReady] = useState(false);    // #24 : webcam plein écran possible
+  const [camFull, setCamFull] = useState(false);
+  const [camBusy, setCamBusy] = useState(false);
   const [clipBusy, setClipBusy] = useState(false);
   const [resumeLeft, setResumeLeft] = useState(0);   // > 0 : reconnexion auto en cours
   const lastClipSeen = useRef(-1);                    // -1 = pas encore lu
@@ -424,6 +438,7 @@ function StreamControls({ platform, color, ready, beforeStart, clip }: {
       return p;
     });
     setMicActive(!!r?.mic); setMicMuted(!!r?.mic_muted); setBrb(!!r?.brb);
+    setCamReady(!!r?.cam_full_ready); setCamFull(!!r?.cam_full);
     // #30 : clip demandé avec le raccourci manette pendant que le menu était fermé.
     const lc = r?.last_clip;
     if (clip && lc?.id && lc.id !== lastClipSeen.current) {
@@ -493,6 +508,15 @@ function StreamControls({ platform, color, ready, beforeStart, clip }: {
       const r: any = await call(brb ? "brb_stop" : "brb_start");
       if (r?.ok) setBrb(!brb);
     } finally { setBrbBusy(false); pollFeed(); }
+  };
+
+  // #24 : webcam plein écran ↔ jeu, sans couper le live.
+  const toggleCam = async () => {
+    setCamBusy(true); setMsg("");
+    try {
+      const r: any = await call<[boolean], any>("set_webcam_full", !camFull);
+      if (r?.ok) setCamFull(!!r.full); else setMsg(t("err_generic"));
+    } catch { setMsg(t("err_generic")); } finally { setCamBusy(false); }
   };
 
   // Clip des ~30 dernières secondes (Twitch seulement, ~15 s pour le publier).
@@ -573,6 +597,13 @@ function StreamControls({ platform, color, ready, beforeStart, clip }: {
               </div>
             )}
           </Focusable>
+        </PanelSectionRow>
+      )}
+      {mine && camReady && (
+        <PanelSectionRow>
+          <ActionCard color={camFull ? DANGER : color} active={camFull} disabled={camBusy} onClick={toggleCam}>
+            <IcCam /> {t(camFull ? "webcam_full_back" : "webcam_full_btn")}
+          </ActionCard>
         </PanelSectionRow>
       )}
       {mine && micActive && (
@@ -1372,7 +1403,8 @@ function StreamSettings({ platform }: { platform: StreamPlatform }) {
 // Webcam : un seul réglage pour Twitch, YouTube et RTMP (BoneCast #3).
 function WebcamSection() {
   const [cam, setCam] = useState<{ found: boolean; name: string } | null>(null);
-  const [w, setW] = useState<any>({ on: false, pos: "br", size: 25, preview: true, opacity: 0.8 });
+  const [w, setW] = useState<any>({ on: false, pos: "br", size: 25, preview: true, opacity: 0.8,
+    full: false, full_start: false, full_buttons: [] });
   useEffect(() => {
     call<[], any>("get_webcam").then((c: any) => {
       setCam(c || null);
@@ -1420,6 +1452,26 @@ function WebcamSection() {
                 showValue={false} bottomSeparator="none"
                 onChange={(v: number) => push({ opacity: v / 100 })} />
             </PanelSectionRow>
+          )}
+          {/* #24 : webcam plein écran, en option (la caméra est alors lue en 720p). */}
+          <PanelSectionRow>
+            <ToggleField label={t("webcam_full")} checked={!!w.full} description={t("webcam_full_desc")}
+              onChange={(v: boolean) => push({ full: v })} bottomSeparator="none" />
+          </PanelSectionRow>
+          {!!w.full && (
+            <>
+              <PanelSectionRow>
+                <ToggleField label={t("webcam_full_start")} checked={!!w.full_start}
+                  onChange={(v: boolean) => push({ full_start: v })} bottomSeparator="none" />
+              </PanelSectionRow>
+              <ShortcutSetting label={t("webcam_full_shortcut")} desc={t("webcam_full_shortcut_desc")}
+                color={TWITCH} buttons={w.full_buttons || []}
+                save={async (ids) => {
+                  const r: any = await call<[any], any>("set_webcam_settings", { full_buttons: ids }).catch(() => null);
+                  if (r?.ok) setW(r.settings);
+                  return r;
+                }} />
+            </>
           )}
         </>
       )}

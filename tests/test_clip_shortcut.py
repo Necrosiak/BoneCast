@@ -111,6 +111,30 @@ class ClipShortcutTests(unittest.IsolatedAsyncioTestCase):
         Plugin._pad_refresh()
         self.assertTrue(w.closed)
 
+    async def test_fullscreen_camera_shortcut_works_next_to_the_clip(self):
+        # #24 : L4 + R4 = clip, L4 seul = webcam plein écran, aussi hors Twitch
+        self.cfg["webcam"] = {"on": True, "full": True, "full_buttons": [44]}
+        full = AsyncMock(return_value={"ok": True, "full": True})
+        with patch.object(Plugin, "_cam_full_w", (480, 1920)), \
+                patch.object(Plugin, "set_webcam_full", full):
+            await self._set([44, 45])
+            w = FakeWatcher.instances[-1]
+            w.on_change(frozenset({44}))
+            await asyncio.sleep(0.02)
+            w.on_change(frozenset({44, 45}))     # le plus long gagne
+            await asyncio.sleep(0.1)
+            self.clip.assert_awaited_once()
+            full.assert_not_awaited()
+            w.on_change(frozenset())
+            w.on_change(frozenset({44}))
+            await asyncio.sleep(0.1)
+            full.assert_awaited_once()
+            self.assertEqual(Plugin._last_cam["id"], 1)
+            Plugin._stream_platform = "youtube"
+            Plugin._pad_refresh()
+            self.assertEqual(set(Plugin._pad_chords), {"cam"})
+        Plugin._last_cam = None
+
     async def test_clearing_and_invalid_settings(self):
         await self._set([32])
         self.assertTrue((await self._set([]))["ok"])
@@ -156,6 +180,39 @@ class PadButtonsTests(unittest.TestCase):
                      (EV_KEY, 0x139, 1), (EV_KEY, 0x13A, 1), (EV_KEY, 0x13B, 1))
         w._readable(r)
         self.assertEqual(seen[-1], {30, 31, 28, 29, 35, 36})
+
+    def test_a_and_x_on_an_xbox_style_pad(self):
+        # #30 : X d'une manette Xbox, 8BitDo ou virtuelle de Steam = BTN_X (0x133)
+        w, r, wr, seen = self._watcher()
+        self._events(wr, (0x01, 0x130, 1), (0x01, 0x133, 1))
+        w._readable(r)
+        self.assertEqual(seen[-1], {0, 2})
+
+    def test_x_and_y_depend_on_the_controller(self):
+        for vendor, product, x, y in (
+                (0x28DE, 0x11FF, 0x133, 0x134), (0x045E, 0x028E, 0x133, 0x134),
+                (0x2DC8, 0x301B, 0x133, 0x134), (0x054C, 0x0CE6, 0x134, 0x133),
+                (0x057E, 0x2009, 0x134, 0x133)):
+            table = pad_watch.evdev_table(vendor, product)
+            self.assertEqual((table[x], table[y]), (2, 3), hex(vendor))
+
+    def test_rescan_picks_the_table_of_the_controller(self):
+        import os
+        from unittest.mock import patch
+        r, wr = os.pipe()
+        os.set_blocking(r, False)
+        self.addCleanup(os.close, wr)
+        seen = []
+        w = pad_watch.HidControllerWatcher(MagicMock(), lambda held: seen.append(set(held)))
+        with patch.object(pad_watch, "list_hid_controllers", return_value=[]), \
+                patch.object(pad_watch, "list_evdev_gamepads", return_value=["input/event9"]), \
+                patch.object(pad_watch.os, "open", return_value=r), \
+                patch.object(pad_watch, "_ident", return_value=(5, 0x2DC8, 0x301B)):
+            w.rescan()
+        self._events(wr, (0x01, 0x132, 1), (0x01, 0x135, 1))   # palettes L4 et R4
+        w._readable(r)
+        self.assertEqual(seen[-1], {44, 45})
+        w.close()
 
     def test_analog_triggers_only_on_steam_virtual_pad(self):
         EV_ABS = 0x03

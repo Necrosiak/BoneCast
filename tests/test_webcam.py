@@ -199,5 +199,85 @@ class WebcamLostTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(sent, ["overlay@bccam enable 0", "overlay@bccam enable 1"])
 
 
+class WebcamFullscreenTests(unittest.IsolatedAsyncioTestCase):
+    """#24: switch the live between the game and the camera in fullscreen."""
+
+    def setUp(self):
+        class P:  returncode = None
+        self.sent, self.reply = [], "0 Success"
+        self.cfg = {"webcam": {"on": True, "full": True, "full_buttons": [44]}}
+
+        async def zmq(port, text):
+            self.sent.append(text)
+            return self.reply
+        for x in (patch.object(Plugin, "_load_cfg", side_effect=lambda: self.cfg),
+                  patch.object(Plugin, "_save_cfg", side_effect=lambda c: None),
+                  patch.object(Plugin, "_zmq_request", side_effect=zmq),
+                  patch.object(Plugin, "_pad_refresh"),
+                  patch.multiple(Plugin, _stream_proc=P(), _cam_zmq_port=5555, _cam_lost=False,
+                                 _brb_on=False, _cam_full=False, _cam_full_w=(480, 1920),
+                                 _cam_preview_size=None, _last_cam=None)):
+            x.start()
+            self.addCleanup(x.stop)
+
+    async def test_switches_there_and_back(self):
+        self.assertEqual(await Plugin.set_webcam_full(), {"ok": True, "full": True})
+        self.assertTrue((await Plugin.get_stream_status())["cam_full"])
+        self.assertEqual(await Plugin.set_webcam_full(), {"ok": True, "full": False})
+        self.assertEqual([c for c in self.sent if "scale" in c],
+                         ["scale@bcsize w 1920", "scale@bcsize w 480"])
+        self.assertNotIn("overlay@bccam enable 0", self.sent)
+
+    async def test_refused_command_keeps_the_real_state(self):
+        self.reply = "22 Invalid argument"
+        self.assertFalse((await Plugin.set_webcam_full(True))["ok"])
+        self.assertFalse(Plugin._cam_full)
+
+    async def test_not_available_without_the_option(self):
+        Plugin._cam_full_w = None
+        self.assertEqual((await Plugin.set_webcam_full(True))["error"], "not_ready")
+        self.assertEqual(self.sent, [])
+
+    async def test_fullscreen_never_uncovers_the_game_by_itself(self):
+        await Plugin.set_webcam_full(True)
+        self.sent.clear()
+        Plugin._cam_lost = True
+        await Plugin._webcam_sync()
+        await Plugin.set_webcam_settings({"on": False})
+        self.assertEqual(set(self.sent), {"overlay@bccam enable 1"})
+        self.sent.clear()
+        await Plugin.set_webcam_full(False)      # hidden before it shrinks
+        self.assertEqual(self.sent, ["overlay@bccam enable 0", "scale@bcsize w 480"])
+
+    async def test_pause_screen_wins(self):
+        Plugin._brb_on = True
+        await Plugin.set_webcam_full(True)
+        self.assertNotIn("overlay@bccam enable 1", self.sent)
+
+    async def test_the_two_shortcuts_must_differ(self):
+        self.cfg["clip_shortcut"] = {"enabled": True, "buttons": [44, 45]}
+        r = await Plugin.set_webcam_settings({"full_buttons": [45, 44]})
+        self.assertEqual(r["error"], "taken")
+        self.assertEqual((await Plugin.set_clip_shortcut({"buttons": [44]}))["error"], "taken")
+        self.assertEqual((await Plugin.set_webcam_settings({"full_buttons": [34]}))["error"], "unsupported")
+        self.assertTrue((await Plugin.set_webcam_settings({"full_buttons": [45]}))["ok"])
+
+    def test_the_camera_covers_the_whole_picture(self):
+        for cam in ((1280, 720), (1280, 960), (424, 240), (1280, 544)):
+            for cap in ((1920, 1080), (1280, 800), (1280, 720)):
+                w = Plugin._webcam_full_width(cam, *cap)
+                self.assertEqual(w % 2, 0)
+                self.assertGreaterEqual(w, cap[0])
+                self.assertGreaterEqual(round(w * cam[1] / cam[0] / 2) * 2, cap[1])
+        self.assertEqual(Plugin._webcam_full_width((1280, 720), 1920, 1080), 1920)
+
+    def test_graph_starts_in_the_requested_layout(self):
+        g = Plugin._webcam_overlay(1, 1920, 1080, "br", 25, 5555, (480, 270), 1920)
+        self.assertIn("scale@bcsize=w=480:h=-2", g)
+        self.assertIn("if(gte(w,W),(W-w)/2,W-w-26)", g)
+        g = Plugin._webcam_overlay(1, 1920, 1080, "br", 25, 5555, (480, 270), 1920, True)
+        self.assertIn("scale@bcsize=w=1920:h=-2", g)
+
+
 if __name__ == "__main__":
     unittest.main()

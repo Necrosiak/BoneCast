@@ -240,7 +240,9 @@ class Plugin:
                 "strong": "highpass=f=80,afftdn=nr=20:nf=-45"}
     # Webcam : réglage de l'appareil, commun à Twitch, YouTube et RTMP.
     _WEBCAM_DEFAULTS = {"on": False, "pos": "br", "size": 25,
-                        "preview": True, "opacity": 0.8}
+                        "preview": True, "opacity": 0.8,
+                        # #24 : bascule webcam plein écran / jeu pendant le live
+                        "full": False, "full_start": False, "full_buttons": []}
     _WEBCAM_POS = ("tl", "tr", "ml", "mr", "bl", "br")
     _WEBCAM_SIZES = (15, 20, 25, 33)
     # Effort de l'encodeur LOGICIEL (x264) : moins d'effort = moins de CPU (le jeu
@@ -262,6 +264,10 @@ class Plugin:
     _cam_zmq_port = None                       # commande ffmpeg (zmq) de la webcam incrustée
     _cam_relay = None                          # processus qui lit la webcam (cam_relay.py, #29)
     _cam_lost = False                          # webcam débranchée pendant le live
+    _cam_full = None                           # #24 : webcam en plein écran à l'antenne
+    _cam_full_w = None                         # (largeur en coin, largeur plein écran) ou None
+    _cam_full_busy = False
+    _last_cam = None                           # dernière bascule par raccourci
     _cam_preview_proc = None                   # aperçu de la webcam à l'écran (cam_preview.py)
     _cam_preview_size = None                   # taille des images d'aperçu écrites par ffmpeg
     _record_only = False                       # session sans RTMP (enregistrement seul)
@@ -269,9 +275,9 @@ class Plugin:
     # #30 : raccourci manette du clip (lecteur actif seulement en live Twitch)
     _pad_watcher = None
     _pad_rescan_task = None
-    _pad_buttons = ()
-    _pad_combo = False
-    _pad_hold = None
+    _pad_chords = {}                           # {"clip": (boutons…), "cam": (boutons…)}
+    _pad_active = frozenset()                  # raccourcis dont tous les boutons sont tenus
+    _pad_holds = {}                            # raccourci -> minuterie d'appui
     _pad_last_fire = 0.0
     _last_clip = None
     _CLIP_HOLD_S = 0.5                         # appui tenu : pas de clip par erreur
@@ -1294,9 +1300,8 @@ class Plugin:
                     or not all(isinstance(b, int) for b in raw):
                 return {"ok": False, "error": "invalid"}
             buttons = sorted(set(raw))
-            supported = _load_overlay_module("pad_watch").HID_SUPPORTED_BUTTONS
-            if any(b not in supported for b in buttons):
-                return {"ok": False, "error": "unsupported"}
+            if err := cls._chord_error(buttons, cls._webcam_cfg(cfg)["full_buttons"]):
+                return {"ok": False, "error": err}
             sc = {"enabled": bool(buttons), "buttons": buttons}
         if settings.get("enabled") is not None:
             sc["enabled"] = bool(settings["enabled"]) and bool(sc["buttons"])
@@ -1305,26 +1310,43 @@ class Plugin:
         cls._pad_refresh()
         return {"ok": True, "clip_shortcut": sc}
 
+    @staticmethod
+    def _chord_error(buttons, other):
+        """Un raccourci lisible en jeu, différent de l'autre."""
+        supported = _load_overlay_module("pad_watch").HID_SUPPORTED_BUTTONS
+        if any(b not in supported for b in buttons):
+            return "unsupported"
+        return "taken" if buttons and buttons == sorted(other) else ""
+
     @classmethod
     def _pad_wanted(cls):
+        """Raccourcis utiles maintenant : le clip en live Twitch, la webcam
+        plein écran (#24) dès qu'elle est dans le live ou l'enregistrement."""
         p = cls._stream_proc
-        return (p is not None and p.returncode is None and not cls._record_only
-                and cls._stream_platform == "twitch")
+        if p is None or p.returncode is not None:
+            return {}
+        cfg, chords = cls._load_cfg(), {}
+        sc = cls._clip_shortcut_cfg(cfg)
+        if sc["enabled"] and not cls._record_only and cls._stream_platform == "twitch":
+            chords["clip"] = tuple(sc["buttons"])
+        cam = cls._webcam_cfg(cfg)["full_buttons"]
+        if cam and cls._cam_full_w:
+            chords["cam"] = tuple(cam)
+        return chords
 
     @classmethod
     def _pad_refresh(cls):
-        """Lecteur de manette ouvert seulement pendant un live Twitch avec un
-        raccourci réglé : rien n'est lu le reste du temps."""
-        sc = cls._clip_shortcut_cfg()
-        want = cls._pad_wanted() and sc["enabled"]
-        cls._pad_buttons = tuple(sc["buttons"]) if want else ()
+        """Lecteur de manette ouvert seulement pendant un live avec un raccourci
+        réglé : rien n'est lu le reste du temps."""
+        want = cls._pad_wanted()
         cls._pad_cancel_hold()
-        cls._pad_combo = False
+        cls._pad_chords = want
+        cls._pad_active = frozenset()
         if not want:
             if cls._pad_watcher is not None:
                 cls._pad_watcher.close()
                 cls._pad_watcher = None
-                logger.info("[clip] raccourci manette : lecture arrêtée")
+                logger.info("[pad] raccourcis manette : lecture arrêtée")
             if cls._pad_rescan_task is not None:
                 cls._pad_rescan_task.cancel()
                 cls._pad_rescan_task = None
@@ -1335,12 +1357,12 @@ class Plugin:
                 pw = _load_overlay_module("pad_watch")
                 cls._pad_watcher = pw.HidControllerWatcher(
                     get_running_loop(), cls._on_pad_change, log=logger.info)
-                logger.info("[clip] raccourci manette : lecture démarrée")
+                logger.info("[pad] raccourcis manette : lecture démarrée")
             cls._pad_watcher.rescan()
             if cls._pad_rescan_task is None:
                 cls._pad_rescan_task = create_task(cls._pad_rescan_loop())
         except Exception as e:
-            logger.warning(f"[clip] raccourci manette indisponible : {e!r}")
+            logger.warning(f"[pad] raccourcis manette indisponibles : {e!r}")
 
     @classmethod
     async def _pad_rescan_loop(cls):
@@ -1357,26 +1379,31 @@ class Plugin:
                 cls._pad_rescan_task = None
 
     @classmethod
-    def _pad_cancel_hold(cls):
-        if cls._pad_hold is not None:
-            cls._pad_hold.cancel()
-            cls._pad_hold = None
+    def _pad_cancel_hold(cls, *names):
+        for name in names or tuple(cls._pad_holds):
+            if h := cls._pad_holds.pop(name, None):
+                h.cancel()
 
     @classmethod
     def _on_pad_change(cls, held):
         """Appelé par le lecteur à chaque changement des boutons tenus."""
-        b = cls._pad_buttons
-        active = bool(b) and all(x in held for x in b)
-        if active and not cls._pad_combo:
-            from asyncio import get_running_loop
-            cls._pad_hold = get_running_loop().call_later(cls._CLIP_HOLD_S, cls._pad_fire)
-        elif not active and cls._pad_combo:
-            cls._pad_cancel_hold()
-        cls._pad_combo = active
+        from asyncio import get_running_loop
+        active = frozenset(n for n, b in cls._pad_chords.items() if all(x in held for x in b))
+        # Un raccourci contenu dans un autre (L4 et L4 + R4) : le plus long gagne.
+        active = frozenset(n for n in active if not any(
+            set(cls._pad_chords[n]) < set(cls._pad_chords[m]) for m in active))
+        cls._pad_cancel_hold(*(cls._pad_active - active) or ("",))
+        for name in active - cls._pad_active:
+            cls._pad_holds[name] = get_running_loop().call_later(
+                cls._CLIP_HOLD_S, cls._pad_fire, name)
+        cls._pad_active = active
 
     @classmethod
-    def _pad_fire(cls):
-        cls._pad_hold = None
+    def _pad_fire(cls, name="clip"):
+        cls._pad_holds.pop(name, None)
+        if name == "cam":
+            create_task(cls._cam_full_by_shortcut())
+            return
         now = time()
         if now - cls._pad_last_fire < cls._CLIP_COOLDOWN_S:
             logger.info("[clip] raccourci ignoré : clip déjà demandé il y a moins de 10 s")
@@ -2486,10 +2513,58 @@ class Plugin:
             if not cls._webcam_in_live():
                 return
             w = cls._webcam_cfg()
-            if await cls._webcam_show(w["on"] and not cls._brb_on):
+            if await cls._webcam_show(cls._webcam_visible(w)):
                 await cls._apply_cam_preview(w)
                 return
             await sleep(1)
+
+    @classmethod
+    async def _cam_full_by_shortcut(cls):
+        r = await cls.set_webcam_full()
+        cls._last_cam = {"id": (cls._last_cam or {}).get("id", 0) + 1,
+                         "ok": r["ok"], "full": bool(cls._cam_full)}
+
+    @classmethod
+    async def set_webcam_full(cls, on=None):
+        """#24 : passe la webcam en plein écran, ou la remet dans son coin
+        (None = l'autre des deux). Le live n'est pas interrompu."""
+        if not cls._cam_full_w or not cls._webcam_in_live():
+            return {"ok": False, "error": "not_ready"}
+        if cls._cam_full_busy:
+            return {"ok": False, "error": "busy"}
+        on = not cls._cam_full if on is None else bool(on)
+        cls._cam_full_busy = True
+        was = cls._cam_full
+        try:
+            cls._cam_full = on
+            # Masquée d'abord si elle doit l'être : jamais de petite webcam
+            # affichée un instant alors qu'elle est coupée ou perdue.
+            vis = cls._webcam_visible()
+            ok = vis or await cls._webcam_show(False)
+            ok = ok and await cls._webcam_cmd(f"scale@bcsize w {cls._cam_full_w[on]}")
+            if ok and vis:
+                ok = await cls._webcam_show(True)
+        finally:
+            cls._cam_full_busy = False
+        if not ok:
+            cls._cam_full = was
+            return {"ok": False, "error": "failed"}
+        logger.info(f"[webcam] {'plein écran' if on else 'retour au jeu'}")
+        p = cls._cam_preview_proc
+        if p is not None and p.returncode is None:
+            cls._write_cam_preview_state(cls._webcam_cfg())     # cadre rouge de l'aperçu
+        return {"ok": True, "full": on}
+
+    @classmethod
+    def _webcam_visible(cls, w=None):
+        """En plein écran, la webcam reste à l'antenne même coupée dans son coin
+        ou débranchée (dernière image) : sinon le jeu réapparaîtrait alors que
+        le streamer pense le cacher."""
+        if cls._brb_on:
+            return False
+        if cls._cam_full and cls._cam_full_w:
+            return True
+        return bool((w or cls._webcam_cfg())["on"]) and not cls._cam_lost
 
     @classmethod
     async def _stop_cam_relay(cls):
@@ -2508,7 +2583,8 @@ class Plugin:
                     pass
 
     @classmethod
-    def _webcam_overlay(cls, idx, cap_w, cap_h, pos, size, zmq_port=None, preview=None):
+    def _webcam_overlay(cls, idx, cap_w, cap_h, pos, size, zmq_port=None, preview=None,
+                        full_w=None, full=False):
         """Graphe d'incrustation : la webcam réduite à `size` % de la largeur de
         l'image, posée dans le coin choisi avec une petite marge. Avec
         `zmq_port`, ffmpeg écoute en local pour masquer la webcam pendant
@@ -2524,11 +2600,31 @@ class Plugin:
         # Aperçu pour le streamer : une copie réduite à 15 i/s, en BGRA, sortie [pv].
         pv = (f",split=2[cam][cpv];[cpv]fps=15,scale={preview[0]}:{preview[1]},format=bgra[pv];"
               if preview else "[cam];")
+        if full_w:
+            # #24 : la taille change en direct par une seule commande (largeur de
+            # bcsize) ; la hauteur et la position en découlent, donc aucune image
+            # déformée au passage. Plus large que l'image = coupée au centre.
+            pv = (f"split=2[c0][cpv];[cpv]fps=15,scale={preview[0]}:{preview[1]},format=bgra[pv];[c0]"
+                  if preview else "")
+            return (f"[{idx}:v]setpts=PTS-STARTPTS,format=yuv422p,{pv}"
+                    f"scale@bcsize=w={full_w if full else cw}:h=-2{zmq}[cam];"
+                    f"[0:v]setpts=PTS-STARTPTS,format=yuv422p[scr];"
+                    f"[scr][cam]overlay@bccam=x='if(gte(w,W),(W-w)/2,{x})'"
+                    f":y='if(gte(w,W),(H-h)/2,{y})':eof_action=pass:format=yuv422")
         # Horodatages ramenés à 0 des deux côtés (BoneCast #17) : l'image du
         # jeu est horodatée par son rang, la webcam à la lecture.
         return (f"[{idx}:v]setpts=PTS-STARTPTS,scale={cw}:-2,format=yuv422p{zmq}{pv}"
                 f"[0:v]setpts=PTS-STARTPTS,format=yuv422p[scr];"
                 f"[scr][cam]overlay@bccam=x={x}:y={y}:eof_action=pass:format=yuv422")
+
+    @staticmethod
+    def _webcam_full_width(cam_size, cap_w, cap_h):
+        """Largeur (paire) à laquelle la caméra couvre toute l'image."""
+        cw, ch = cam_size
+        w = (cap_w + 1) // 2 * 2
+        while round(w * ch / cw / 2) * 2 < cap_h:
+            w += 2
+        return w
 
     @staticmethod
     def _free_port():
@@ -2583,13 +2679,18 @@ class Plugin:
     @classmethod
     async def _webcam_show(cls, on):
         """Affiche ou masque la webcam incrustée pendant le live. Une caméra
-        débranchée reste masquée : ses images sont figées (#29)."""
-        on = on and not cls._cam_lost
+        débranchée reste masquée : ses images sont figées (#29), sauf en plein
+        écran (voir _webcam_visible)."""
+        on = on and (not cls._cam_lost or bool(cls._cam_full and cls._cam_full_w))
+        return await cls._webcam_cmd(f"overlay@bccam enable {1 if on else 0}")
+
+    @classmethod
+    async def _webcam_cmd(cls, text):
         port = cls._cam_zmq_port
         if not port or cls._stream_proc is None or cls._stream_proc.returncode is not None:
             return False
         try:
-            rep = await cls._zmq_request(port, f"overlay@bccam enable {1 if on else 0}")
+            rep = await cls._zmq_request(port, text)
             ok = rep.startswith("0 ")
             if not ok:
                 logger.warning(f"[webcam] commande refusée : {rep!r}")
@@ -2616,6 +2717,7 @@ class Plugin:
             tmp.write_text(json_dumps({
                 "w": w, "h": h, "pos": st.get("pos", "br"),
                 "size": st.get("size", 25),
+                "full": bool(cls._cam_full and cls._cam_full_w),
                 "opacity": cls._clamp_opacity(st.get("opacity"))}))
             tmp.replace(d / "state.json")
         except OSError as e:
@@ -2703,7 +2805,10 @@ class Plugin:
         if w["size"] not in cls._WEBCAM_SIZES:
             w["size"] = 25
         w["opacity"] = cls._clamp_opacity(w["opacity"])
-        w["on"], w["preview"] = bool(w["on"]), bool(w["preview"])
+        for k in ("on", "preview", "full", "full_start"):
+            w[k] = bool(w[k])
+        raw = w["full_buttons"] if isinstance(w["full_buttons"], list) else []
+        w["full_buttons"] = sorted({b for b in raw if isinstance(b, int)})
         return w
 
     @classmethod
@@ -2713,6 +2818,8 @@ class Plugin:
         return {"found": bool(cam), "name": (cam or {}).get("name", ""),
                 "settings": cls._webcam_cfg(), "streaming": streaming,
                 "live": cls._webcam_in_live(),
+                "full_ready": cls._webcam_in_live() and bool(cls._cam_full_w),
+                "full": cls._webcam_in_live() and bool(cls._cam_full and cls._cam_full_w),
                 "lost": cls._webcam_in_live() and cls._cam_lost}
 
     @classmethod
@@ -2726,6 +2833,13 @@ class Plugin:
         w = cls._webcam_cfg(cfg)
         was_on = w["on"]
         if isinstance(settings, dict):
+            raw = settings.get("full_buttons")
+            if raw is not None:
+                if not isinstance(raw, list) or len(raw) > 4 \
+                        or not all(isinstance(b, int) for b in raw):
+                    return {"ok": False, "error": "invalid"}
+                if err := cls._chord_error(sorted(set(raw)), cls._clip_shortcut_cfg(cfg)["buttons"]):
+                    return {"ok": False, "error": err}
             for k in cls._WEBCAM_DEFAULTS:
                 if settings.get(k) is not None:
                     w[k] = settings[k]
@@ -2734,8 +2848,9 @@ class Plugin:
         w = cls._webcam_cfg(cfg)
         live = False
         if cls._cam_zmq_port and w["on"] != was_on and not cls._brb_on:
-            live = await cls._webcam_show(w["on"])
+            live = await cls._webcam_show(cls._webcam_visible(w))
         await cls._apply_cam_preview(w)
+        cls._pad_refresh()
         return {"ok": True, "settings": w, "live": live or cls._webcam_in_live()}
 
     @staticmethod
@@ -2815,6 +2930,7 @@ class Plugin:
         # tous les deux → deux ffmpeg, dont un orphelin. Le verrou fait attendre
         # le second, qui voit alors le live en cours et répond « busy ».
         cls._resume = None                        # l'utilisateur reprend la main
+        cls._cam_full = None                      # reprise auto : garde l'affichage en cours
         return await cls._start_stream_locked(record_only, platform)
 
     # #29: the RTMP output goes through FFmpeg's fifo muxer. Written directly,
@@ -2971,11 +3087,16 @@ class Plugin:
         wc = cls._webcam_cfg(cfg)
         cam = cin = cam_mode = cam_size = cam_rfd = cam_wfd = None
         size = wc["size"]
+        cls._cam_full_w = None
         if wc["on"]:
             cam = cls._find_webcam()
-            cam_mode = await cls._webcam_probe(cam["dev"], cap_w * size // 100) if cam else None
+            # #24 : le plein écran demande une caméra lue en 720p ; sans lui, on
+            # garde la petite image, plus légère.
+            want_w = min(1280, cap_w) if wc["full"] else cap_w * size // 100
+            cam_mode = await cls._webcam_probe(cam["dev"], want_w) if cam else None
             if cam_mode:
-                cam_size = cls._webcam_out_size(cam_mode, cap_w, size)
+                cam_size = (cls._webcam_out_size(cam_mode, min(1280, cam_mode[1][0]), 100)
+                            if wc["full"] else cls._webcam_out_size(cam_mode, cap_w, size))
                 cam_rfd, cam_wfd = os.pipe()
                 cin = [*tq, "-use_wallclock_as_timestamps", "1",
                        "-probesize", "2048", "-analyzeduration", "0",
@@ -3053,9 +3174,15 @@ class Plugin:
             cam_out = ["-map", "[pv]", "-c:v", "rawvideo", "-pix_fmt", "bgra",
                        "-f", "image2", "-update", "1", "-atomic_writing", "1",
                        str(pdir / "frame.raw")]
+            if wc["full"]:
+                cls._cam_full_w = (max(2, int(cap_w * size / 100) & ~1),
+                                   cls._webcam_full_width(cam_size, cap_w, cap_h))
+                if cls._cam_full is None:
+                    cls._cam_full = wc["full_start"]
             cam_graph = cls._webcam_overlay(1, cap_w, cap_h,
                                             wc["pos"], size, cls._cam_zmq_port,
-                                            (pw, ph))
+                                            (pw, ph), (cls._cam_full_w or (0, None))[1],
+                                            bool(cls._cam_full))
             logger.info(f"[webcam] {cam['name']} ({cam['dev']}) {cam_mode[0]} {cam_mode[1][0]}x{cam_mode[1][1]} "
                         f"coin={wc['pos']} {size}%")
         # Vidéo : encodeur matériel (NVENC/VAAPI) si dispo/choisi, sinon logiciel x264.
@@ -3207,7 +3334,7 @@ class Plugin:
             elif cls._cam_preview_size and wc["preview"]:
                 await cls._start_cam_preview(wc)
             logger.info(f"[stream] démarré : {want}")
-            cls._pad_refresh()                   # #30 : raccourci du clip
+            cls._pad_refresh()                   # #30, #24 : raccourcis manette
             if not record_only:
                 create_task(cls._overlay_follow_live(want))
             return {"ok": True}
@@ -3913,7 +4040,7 @@ class Plugin:
         if cls._brb_restore_mic:
             cls._brb_restore_mic = False
             await cls.set_mic_mute(False)
-        if was and cls._webcam_cfg().get("on"):
+        if was and cls._webcam_visible():
             await cls._webcam_show(True)
         if was:
             logger.info("[brb] retour à l'antenne")
@@ -4003,7 +4130,9 @@ class Plugin:
                 "resuming": None if live or not cls._resume else cls._resume["platform"],
                 "resume_left": 0 if live or not cls._resume
                 else max(0, int(cls._resume["until"] - time())),
-                "last_clip": cls._last_clip}
+                "last_clip": cls._last_clip, "last_cam": cls._last_cam,
+                "cam_full_ready": live and bool(cls._cam_full_w) and cls._webcam_in_live(),
+                "cam_full": live and bool(cls._cam_full and cls._cam_full_w)}
 
     # ── Auto-update (release-based, comme le reste de la suite) ───────────────
     # NB : il y avait ICI un `@classmethod` orphelin, resté d'un en-tête « Cycle
