@@ -5,6 +5,7 @@
 ### Fixes
 
 - **Your Discord call was audible in the live, even with "Add Discord audio" off.** The game sound was taken from everything playing on the console, including Discord. With the option on, voices were even sent twice, slightly apart. BoneCast now separates the two: Discord is in the live only when you ask for it, with its own volume. This had been the case since the option exists, so if you streamed while in a call, the people in that call may have been heard. What you hear yourself does not change.
+- **A webcam that drops off USB now comes back during the live**, even if the system gives it another name. It is hidden while it is missing, the live goes on, and the status card says the camera is lost ([#29](https://github.com/Necrosiak/BoneCast/issues/29)).
 
 ### New
 
@@ -18,12 +19,12 @@
 
 ### Improvements
 
-- **Webcam**: it can also be placed in the middle of an edge, and the status card says when the camera is lost.
+- **Webcam in the middle of the left or right side**, in addition to the corners ([#29](https://github.com/Necrosiak/BoneCast/issues/29)).
 - **Plugin updates are now below the accounts** in Config ([#32](https://github.com/Necrosiak/BoneCast/issues/32)).
 - **Accessibility**: clearer names for screen readers, and the menu follows Steam's high contrast and reduced motion settings.
 - **Decky 4**: checked with Decky 4.0.0 and the Steam update of December 17.
 
-Validation: all Python and JavaScript tests, type check and build pass. On a BC-250 in Game Mode with Decky 4.0.0, the menu was checked on screen, and a local recording with two test sounds, one posing as a game and one as Discord, contained only the game. Microphone recording, level and playback were tested with a virtual microphone. Not yet tested: a real microphone, changing it during a real live, a real Discord call, and the new webcam positions with a real camera.
+Validation: all Python and JavaScript tests, type check and build pass. On a BC-250 in Game Mode with Decky 4.0.0, the menu was checked on screen, and a local recording with two test sounds, one posing as a game and one as Discord, contained only the game. Microphone recording, level and playback were tested with a virtual microphone. Not yet tested: a real microphone, changing it during a real live, a real Discord call, and unplugging a real webcam during a live (this was only tested with a simulated camera).
 
 ## 0.9.11 — 2026-12-16
 
