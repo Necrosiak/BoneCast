@@ -91,12 +91,8 @@ def _arg_size(default=(1280, 720)):
 if STDOUT_MODE:
     WIDTH, HEIGHT = _arg_size()
 
-# Crop to 16:9 (stream setting, off by default): `--crop-16-9` removes equal
-# strips at the top and bottom of a captured frame that is taller than 16:9
-# (a 16:9 picture letterboxed on the 16:10 Deck screen, 1280x800 -> 1280x720)
-# BEFORE it is scaled to the output size, so the bars are not scaled into the
-# picture. Frames that are 16:9 or wider are left alone; left and right are
-# never cropped. The backend picks the output size (--size) to match.
+# Crop to 16:9 (`--crop-16-9`): equal top/bottom strips are removed from a
+# captured frame taller than 16:9 (1280x800 -> 1280x720) before it is scaled.
 CROP_16_9 = STDOUT_MODE and "--crop-16-9" in sys.argv
 
 # --- Écriture write() dans le loopback (remplace v4l2sink MMAP + keepalive) ---
