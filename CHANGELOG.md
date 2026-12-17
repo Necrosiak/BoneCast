@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### New
+
+- **Crop to 16:9**, for screens taller than 16:9 such as the Steam Deck. A 16:9 game on a 16:10 screen has black bars at the top and bottom; with this option, they are no longer in the live or the recording. It is off by default, in the video settings, and applies from the next live. It is a fixed crop: if the game fills the whole 16:10 screen, the top and bottom of the game are cut too. On a 16:9 screen the option is hidden and nothing changes. Added by [thedavidweng](https://github.com/thedavidweng) ([#34](https://github.com/Necrosiak/BoneCast/pull/34)).
+
 ## 0.11.0 — 2026-12-17
 
 ### New

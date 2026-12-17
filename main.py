@@ -2380,9 +2380,10 @@ class Plugin:
     @staticmethod
     def _crop_16_9_size(size):
         """size with its height cut to the centered even 16:9 height when it is
-        taller than 16:9 (1280x800 -> 1280x720), otherwise size itself."""
+        taller than 16:9 (1280x800 -> 1280x720), otherwise size itself. Same
+        1 % margin as crop_16_9_margins in gst_camera.py."""
         w, h = size
-        if w <= 0 or h <= 0 or w * 9 >= h * 16:
+        if w <= 0 or h <= 0 or w * 900 >= h * 16 * 99:
             return w, h
         keep = (w * 9 // 16) & ~1
         return (w, keep) if keep >= 2 else (w, h)

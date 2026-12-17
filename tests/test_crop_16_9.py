@@ -34,6 +34,10 @@ class Crop169Tests(unittest.TestCase):
     def test_wider_than_16_9_is_left_alone(self):
         self.assertEqual(self.gc.crop_16_9_margins(2560, 1080), (0, 0))
 
+    def test_almost_16_9_screens_are_left_alone(self):
+        for size in ((1360, 768), (1366, 768), (1600, 900), (3840, 2160)):
+            self.assertEqual(self.gc.crop_16_9_margins(*size), (0, 0), size)
+
     def test_kept_height_is_even_and_crop_is_centered(self):
         top, bottom = self.gc.crop_16_9_margins(1280, 801)
         self.assertEqual((801 - top - bottom) % 2, 0)
@@ -73,7 +77,8 @@ class Crop169OutputSizeTests(unittest.TestCase):
 
     def test_output_matches_the_feeder_crop(self):
         gc = load()
-        for size in ((1280, 800), (1920, 1200), (1728, 1080), (1024, 768), (1280, 801)):
+        for size in ((1280, 800), (1920, 1200), (1728, 1080), (1024, 768), (1280, 801),
+                     (1360, 768), (1920, 1080), (1280, 728), (3440, 1440)):
             top, bottom = gc.crop_16_9_margins(*size)
             self.assertEqual(self.Plugin._crop_16_9_size(size),
                              (size[0], size[1] - top - bottom), size)

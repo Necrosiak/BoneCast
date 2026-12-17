@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 // #25 : menu déroulant de Decky qui rend le focus manette à son bouton après
 // un choix (voir components/FocusSafeDropdown.tsx). Le composant maison de la
 // 0.8.7 (components/SettingDropdown.tsx) n'est plus utilisé.
@@ -1223,7 +1223,18 @@ function MicTest({ disabled }: { disabled?: boolean }) {
   );
 }
 
+// Écran plus haut que le 16:9 (Deck, Legion Go…) : le seul cas où le rognage a un
+// sens. La taille vient de la fenêtre du menu, celle du contexte partagé vaut
+// 1×1. Taille illisible = null : on montre l'option plutôt que de la perdre.
+const tallerThan16by9 = (w: number, h: number): boolean | null =>
+  w > 100 && h > 100 ? w * 900 < h * 16 * 99 : null;
+
 function StreamSettings({ platform }: { platform: StreamPlatform }) {
+  const [tall, setTall] = useState<boolean | null>(false);
+  const screenProbe = useCallback((el: HTMLDivElement | null) => {
+    const s = el?.ownerDocument?.defaultView?.screen;
+    if (el) setTall(tallerThan16by9(s?.width ?? 0, s?.height ?? 0));
+  }, []);
   const [encoders, setEncoders] = useState<string[]>(["software"]);
   const [steamcord, setSteamcord] = useState(false);
   const [audio, setAudio] = useState<any>(null);       // micros et sorties branchés
@@ -1267,6 +1278,7 @@ function StreamSettings({ platform }: { platform: StreamPlatform }) {
     <>
       <PanelSection title={t("sec_video")} icon={<IcTv />}>
         <PanelSectionRow>
+          <div ref={screenProbe}>
           <DropdownItem label={t("resolution")} selectedOption={st.resolution}
             rgOptions={[
               { data: "720p", label: "720p (1280×720)" },
@@ -1275,12 +1287,17 @@ function StreamSettings({ platform }: { platform: StreamPlatform }) {
               { data: "1080p", label: "1080p (1920×1080)" },
               { data: "source", label: t("res_source") },
             ]} onChange={(e: any) => pushSt({ resolution: e.data })} />
+          </div>
         </PanelSectionRow>
-        <PanelSectionRow>
-          <ToggleField label={t("crop_16_9")} description={t("crop_16_9_desc")}
-            checked={!!st.crop_16_9}
-            onChange={(v: boolean) => pushSt({ crop_16_9: v })} bottomSeparator="none" />
-        </PanelSectionRow>
+        {/* Inutile sur un écran 16:9 : masquée, sauf si elle est déjà activée
+            (Deck branché sur une télé) pour pouvoir la couper. */}
+        {(tall !== false || !!st.crop_16_9) && (
+          <PanelSectionRow>
+            <ToggleField label={t("crop_16_9")} description={t("crop_16_9_desc")}
+              checked={!!st.crop_16_9}
+              onChange={(v: boolean) => pushSt({ crop_16_9: v })} bottomSeparator="none" />
+          </PanelSectionRow>
+        )}
         <PanelSectionRow>
           <DropdownItem label={t("fps_label")} selectedOption={st.fps}
             rgOptions={[{ data: 30, label: "30 fps" }, { data: 60, label: "60 fps" }]}

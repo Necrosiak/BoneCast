@@ -775,9 +775,11 @@ def find_x_display():
 def crop_16_9_margins(width, height):
     """(top, bottom) rows to drop so a width x height frame becomes 16:9.
     (0, 0) when the frame is already 16:9 or wider: only frames taller than
-    16:9 are cropped, and never on the left or right. The kept height is even
-    (YUY2/4:2:0); when the removed rows are odd, the bottom gets one more."""
-    if width <= 0 or height <= 0 or width * 9 >= height * 16:
+    16:9 are cropped, and never on the left or right. Less than 1 % too tall
+    counts as 16:9 (1360x768 TVs): there is no bar to remove there. The kept
+    height is even (YUY2/4:2:0); when the removed rows are odd, the bottom gets
+    one more."""
+    if width <= 0 or height <= 0 or width * 900 >= height * 16 * 99:
         return 0, 0
     keep = (width * 9 // 16) & ~1
     if keep < 2:
