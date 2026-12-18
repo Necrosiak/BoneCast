@@ -1,0 +1,46 @@
+# Credits
+
+Created and maintained by **Necrosiak**, alongside [SkullKey](https://github.com/Necrosiak/SkullKey), [Steamcord](https://github.com/Necrosiak/Steamcord) and [BC250 Toolkit](https://github.com/Necrosiak/bc250-toolkit-decky).
+
+BoneCast is shaped by the people who report problems, test fixes and suggest ideas. Thank you! If you helped and are not listed here, please say so on an [issue](https://github.com/Necrosiak/BoneCast/issues).
+
+## [@dreemur-e](https://github.com/dreemur-e)
+
+- Testing on the Steam Deck OLED, the YouTube ideas and the capture watchdog that ended the frozen picture ([#1](https://github.com/Necrosiak/BoneCast/issues/1))
+- The microphone, title and stutter reports ([#2](https://github.com/Necrosiak/BoneCast/issues/2), v0.5.9; [#16](https://github.com/Necrosiak/BoneCast/issues/16), v0.8.11 to v0.9.1)
+- The code of the game-switch fix and of the stream health panel (v0.9.3)
+- The TikTok idea that became custom RTMP ([#4](https://github.com/Necrosiak/BoneCast/issues/4), v0.6.0)
+
+## [@numeraltrace](https://github.com/numeraltrace)
+
+- The webcam request ([#3](https://github.com/Necrosiak/BoneCast/issues/3), v0.7.0) and the webcam stutter tests ([#17](https://github.com/Necrosiak/BoneCast/issues/17), v0.8.10)
+- The live bar over the game ([#7](https://github.com/Necrosiak/BoneCast/issues/7), v0.12.0)
+- The layout of the new menu (v0.9.10) and the chat overlay during any live ([#32](https://github.com/Necrosiak/BoneCast/issues/32), v0.9.9)
+- The slider report (v0.9.11; [#23](https://github.com/Necrosiak/BoneCast/issues/23), [#32](https://github.com/Necrosiak/BoneCast/issues/32), v0.10.0)
+- The version shown in updates ([#35](https://github.com/Necrosiak/BoneCast/issues/35), v0.12.1)
+- The Steam Machine testing, and the 4K, microphone, overlay, security, scene-folder, mixer and tab reports ([#6](https://github.com/Necrosiak/BoneCast/issues/6), [#8](https://github.com/Necrosiak/BoneCast/issues/8), [#9](https://github.com/Necrosiak/BoneCast/issues/9), [#11](https://github.com/Necrosiak/BoneCast/issues/11), [#12](https://github.com/Necrosiak/BoneCast/issues/12), [#13](https://github.com/Necrosiak/BoneCast/issues/13), [#14](https://github.com/Necrosiak/BoneCast/issues/14), [#15](https://github.com/Necrosiak/BoneCast/issues/15), [#19](https://github.com/Necrosiak/BoneCast/issues/19), [#20](https://github.com/Necrosiak/BoneCast/issues/20), [#21](https://github.com/Necrosiak/BoneCast/issues/21), [#25](https://github.com/Necrosiak/BoneCast/issues/25), [#26](https://github.com/Necrosiak/BoneCast/issues/26), v0.8.2 to v0.8.11)
+
+## [@objectivecause](https://github.com/objectivecause)
+
+- Testing the chat overlay on SteamOS with a Legion Go S ([#5](https://github.com/Necrosiak/BoneCast/issues/5), v0.7.1 and v0.7.2)
+- The stutter and webcam reports and the noise-reduction idea ([#17](https://github.com/Necrosiak/BoneCast/issues/17), [#19](https://github.com/Necrosiak/BoneCast/issues/19), up to v0.8.10; [#22](https://github.com/Necrosiak/BoneCast/issues/22), v0.10.0)
+
+## [@lprencipe](https://github.com/lprencipe)
+
+- The ROG Xbox Ally X logs ([#10](https://github.com/Necrosiak/BoneCast/issues/10), v0.8.3)
+- The 900p and fullscreen webcam ideas ([#24](https://github.com/Necrosiak/BoneCast/issues/24), v0.10.0 and v0.11.0)
+
+## [@th3tricster](https://github.com/th3tricster)
+
+- The clip length and controller clip shortcut ideas ([#30](https://github.com/Necrosiak/BoneCast/issues/30), v0.8.13, v0.9.2, v0.9.5, v0.11.0)
+- The stream alerts idea ([#28](https://github.com/Necrosiak/BoneCast/issues/28), v0.9.0, v0.9.4)
+- The reports and ideas in [#29](https://github.com/Necrosiak/BoneCast/issues/29) (v0.9.6, v0.9.7, v0.9.8, v0.10.0) and [#33](https://github.com/Necrosiak/BoneCast/issues/33) (v0.10.0)
+
+## [@thedavidweng](https://github.com/thedavidweng)
+
+- The Simplified Chinese, Traditional Chinese, Japanese and Korean translations ([#31](https://github.com/Necrosiak/BoneCast/pull/31), v0.9.4)
+- The 16:9 crop ([#34](https://github.com/Necrosiak/BoneCast/pull/34), v0.12.0)
+
+## [@nightnightaim](https://github.com/nightnightaim)
+
+- The PNG avatar idea ([#18](https://github.com/Necrosiak/BoneCast/issues/18), v0.12.0)
