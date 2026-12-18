@@ -10,7 +10,8 @@
 Een [Decky Loader](https://github.com/SteamDeckHomebrew/decky-loader)-plugin voor Steam Deck, Steam Machine, Bazzite, SteamOS en andere Linux-systemen. Alles gaat met de controller, zonder bureaublad.
 
 <p align="center">
-  <img src="img/bonecast-golive.jpg" width="60%" alt="BoneCast"/>
+  <img src="img/bonecast-golive.jpg" width="49%" alt="BoneCast"/>
+  <img src="img/bonecast-settings.jpg" width="49%" alt="BoneCast: Output + Config"/>
 </p>
 
 ## Functies

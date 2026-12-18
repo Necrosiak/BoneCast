@@ -10,7 +10,8 @@
 Un plugin de [Decky Loader](https://github.com/SteamDeckHomebrew/decky-loader) para Steam Deck, Steam Machine, Bazzite, SteamOS y otros Linux. Todo se hace con el mando, sin pasar por el escritorio.
 
 <p align="center">
-  <img src="img/bonecast-golive.jpg" width="60%" alt="BoneCast"/>
+  <img src="img/bonecast-golive.jpg" width="49%" alt="BoneCast"/>
+  <img src="img/bonecast-settings.jpg" width="49%" alt="BoneCast: Output + Config"/>
 </p>
 
 ## Funciones
