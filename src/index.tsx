@@ -1689,7 +1689,7 @@ function UpdaterSection() {
       const info: any = await call<[], any>("check_update");
       setCurrent(info?.current || "");
       if (info?.update_available) {
-        setLatest(info.latest); setUrl(info.url); setStatus("available");
+        setLatest(String(info.latest).replace(/^v/i, "")); setUrl(info.url); setStatus("available");
       } else setStatus("uptodate");
     } catch { setStatus("idle"); }
   };
@@ -1820,7 +1820,7 @@ function AboutSection() {
     <PanelSection title={t("about_title")} icon={<IcInfo />}>
       <PanelSectionRow>
         <div style={{ fontSize: 11, color: "#aaa", lineHeight: 1.6 }}>
-          <div><b style={{ color: "#fff" }}>BoneCast</b>{version ? ` v${version}` : ""} <BoneCastIcon /></div>
+          <div><b style={{ color: "#fff" }}>BoneCast</b>{version ? ` v${version}` : ""}</div>
           <div>{t("by")} <span style={{ color: TWITCH_TEXT }}>Necrosiak</span></div>
         </div>
       </PanelSectionRow>

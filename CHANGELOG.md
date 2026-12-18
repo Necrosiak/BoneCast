@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.12.1 — 2026-12-18
+
+### Fixes
+
+- **The update button no longer shows "vv".** GitHub's release tag already starts with a "v", and BoneCast added another one. Every update line now reads "v0.12.1" the same way. The screen that installs an update comes from the version you have, so the fix shows from the update after this one ([#35](https://github.com/Necrosiak/BoneCast/issues/35)).
+- The About card no longer shows the BoneCast icon next to the name, so it matches Steamcord's.
+
+Validation: JavaScript tests, type check and build pass. Not yet tested: the update screen itself, which will only show the fix on the next update.
+
 ## 0.12.0 — 2026-12-17
 
 ### New
