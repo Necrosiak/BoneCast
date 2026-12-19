@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.13.0 — 2026-12-19
+
+### New
+
+- **The expanded view shares its frame with Steamcord and SkullKey**: same sidebar, spacing and buttons, so the three plugins feel the same ([Steamcord #146](https://github.com/Necrosiak/Steamcord/issues/146)).
+
+### Fixes
+
+- **Up and down keep your column.** Moving from one row of buttons to another could go back to the last button used in that row.
+- **The sliders use BoneCast's color again.** Steam changed the internal names our styles relied on, so they had gone back to Steam's blue.
+
+Validation: JavaScript tests, type check and build pass. On a BC-250 in Game Mode, the quick menu and the expanded view were measured in the nine languages, also at the size of a Steam Deck screen: nothing leaves the window. The columns were checked with Steam's own navigation, driven by a script. Streaming itself did not change, and no live was started for this version. Not tested: a real Steam Deck, a real controller on the new frame, a screen reader.
+
 ## 0.12.1 — 2026-12-18
 
 ### Fixes

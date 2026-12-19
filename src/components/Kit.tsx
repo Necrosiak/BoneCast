@@ -18,13 +18,17 @@ export const MUTED = "var(--bc-muted, rgba(255,255,255,0.65))";
 // Les classes de Steam changent à chaque mise à jour : on les lit, et une classe
 // absente ne fait que laisser l'aspect d'origine.
 function css(): string {
-  const cls = (map: any, key: string) => (map?.[key] ? "." + map[key] : ".bc-absent");
+  // Steam donne parfois deux noms (« A- B- ») : un seul suffit, les deux ensemble
+  // faisaient un sélecteur faux, ignoré sans erreur.
+  const cls = (map: any, key: string) => (map?.[key] ? "." + String(map[key]).trim().split(/\s+/)[0] : ".bc-absent");
   const field = cls(gamepadDialogClasses, "Field"), track = cls(gamepadSliderClasses, "SliderTrack");
   const section = cls(quickAccessControlsClasses, "PanelSection"), handle = cls(gamepadSliderClasses, "SliderHandle");
   const row = cls(gamepadDialogClasses, "FieldChildrenWithIcon"), inner = cls(gamepadDialogClasses, "FieldChildrenInner");
   const labelRow = cls(gamepadDialogClasses, "FieldLabelRow"), label = cls(gamepadDialogClasses, "FieldLabel");
   return `
 .bc-ui ${section}${section} { margin-top: 0; margin-bottom: 10px; padding-top: 0; padding-bottom: 0; }
+/* Vue agrandie : les cartes s'alignent sur le titre, comme dans Steamcord. */
+.necro-expanded-body .bc-ui ${section}${section} { padding-left: 0; padding-right: 0; }
 .bc-slider ${handle}${handle} { background: #fff; }
 .bc-slider .DialogSlider_Grabber { background: #fff; }
 .bc-slider ${field}${field}${field} { padding: 6px 4px; margin: 0; background: transparent; border-radius: 8px; }
@@ -37,7 +41,7 @@ function css(): string {
 .bc-slider ${field}${field}${field} ${labelRow} { width: 100%; margin: 0; }
 .bc-slider ${field}${field}${field} ${label} { display: none; }
 .bc-slider ${field}${field}${field} ${inner} { min-width: 0 !important; max-width: 100%; flex: 1 1 auto; }
-.bc-slider ${track}${track} { --left-track-color: ${TWITCH}; }
+.bc-slider ${track}${track}, .bc-slider .SliderTrack.SliderTrack { --left-track-color: ${TWITCH}; }
 .bc-slider .DialogSlider_Container { padding: 4px 0; margin: 0; background: transparent; }
 .bc-slider .DialogSlider_Value { background: ${TWITCH}; }
 .bc-text ${field}${field}${field} { padding: 0; margin: 0; background: transparent; }

@@ -17,6 +17,7 @@ BoneCast is shaped by the people who report problems, test fixes and suggest ide
 - The live bar over the game ([#7](https://github.com/Necrosiak/BoneCast/issues/7), v0.12.0)
 - The layout of the new menu (v0.9.10) and the chat overlay during any live ([#32](https://github.com/Necrosiak/BoneCast/issues/32), v0.9.9)
 - The slider report (v0.9.11; [#23](https://github.com/Necrosiak/BoneCast/issues/23), [#32](https://github.com/Necrosiak/BoneCast/issues/32), v0.10.0)
+- The frame shared by the expanded views ([Steamcord #146](https://github.com/Necrosiak/Steamcord/issues/146), v0.13.0)
 - The version shown in updates ([#35](https://github.com/Necrosiak/BoneCast/issues/35), v0.12.1)
 - The Steam Machine testing, and the 4K, microphone, overlay, security, scene-folder, mixer and tab reports ([#6](https://github.com/Necrosiak/BoneCast/issues/6), [#8](https://github.com/Necrosiak/BoneCast/issues/8), [#9](https://github.com/Necrosiak/BoneCast/issues/9), [#11](https://github.com/Necrosiak/BoneCast/issues/11), [#12](https://github.com/Necrosiak/BoneCast/issues/12), [#13](https://github.com/Necrosiak/BoneCast/issues/13), [#14](https://github.com/Necrosiak/BoneCast/issues/14), [#15](https://github.com/Necrosiak/BoneCast/issues/15), [#19](https://github.com/Necrosiak/BoneCast/issues/19), [#20](https://github.com/Necrosiak/BoneCast/issues/20), [#21](https://github.com/Necrosiak/BoneCast/issues/21), [#25](https://github.com/Necrosiak/BoneCast/issues/25), [#26](https://github.com/Necrosiak/BoneCast/issues/26), v0.8.2 to v0.8.11)
 

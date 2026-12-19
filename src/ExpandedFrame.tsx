@@ -1,6 +1,11 @@
-// Same navigation frame in SkullKey and BoneCast; business components stay shared with QAM.
+// Same frame as Steamcord's expanded view, and the look of the quick menu (Steamcord #146):
+// one background, the navigation in the dark block of the quick menu tabs. Business components stay shared with QAM.
+const LINE = "1px solid rgba(255,255,255,.09)";
+const PanelIcon = () => <svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"
+  style={{ flexShrink: 0 }}><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M14 4h7v16h-7z" fill="currentColor" /></svg>;
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Focusable, DialogButton } from "@decky/ui";
+import { Focusable, DialogButton, NavEntryPositionPreferences } from "@decky/ui";
+import { focusHalo } from "./components/Styled";
 const Button = DialogButton as any;
 export type ExpandedSection = { id: string; label: string; icon?: ReactNode; color?: string };
 // A marker beside the frame lets us remove only the surrounding Steam dialog
@@ -37,40 +42,41 @@ function DialogChrome() {
   }, []);
   return <div ref={marker} style={{ display: "none" }} />;
 }
-function Item({ section, active, onClick }: { section: ExpandedSection; active: boolean; onClick: () => void }) {
+function Item({ section, active, badge, onClick }: { section: ExpandedSection; active: boolean; badge?: string; onClick: () => void }) {
   const [focused, setFocused] = useState(false);
-  return <Button noFocusRing onClick={onClick} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
+  return <Button noFocusRing aria-current={active ? "page" : undefined} onClick={onClick} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
     onGamepadFocus={() => setFocused(true)} onGamepadBlur={() => setFocused(false)}
-    style={{ display: "flex", alignItems: "center", gap: 10, width: "100%", margin: "3px 0", padding: "10px 12px",
-      minWidth: 0, minHeight: 38, borderRadius: 8, color: "#fff", textAlign: "left", fontSize: 14,
-      background: active ? (section.color || "#5865f2") : focused ? "#394452" : "transparent",
-      boxShadow: focused ? "0 0 0 2px white" : "none" }}>
-    {section.icon}<span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{section.label}</span>
+    style={{ display: "flex", alignItems: "center", gap: 10, width: "100%", margin: "0 0 3px", padding: "10px 12px",
+      minWidth: 0, minHeight: 38, borderRadius: 8, color: "#fff", textAlign: "left", fontSize: 14, fontWeight: active ? 700 : 500,
+      background: active ? (section.color || "#5865f2") : focused ? "rgba(255,255,255,.13)" : "transparent",
+      ...focusHalo("#fff", focused) }}>
+    {section.icon}<span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>{section.label}</span>{badge && <span style={{ fontSize: 11, opacity: .7 }}>{badge}</span>}
   </Button>;
 }
 export function ExpandedFrame({ brand, icon, sections, selected, onSelect, onClose, closeLabel, children }:
   { brand: string; icon: ReactNode; sections: ExpandedSection[]; selected: string; onSelect: (id: string) => void;
     onClose: () => void; closeLabel: string; children: ReactNode }) {
   const title = sections.find(s => s.id === selected)?.label || brand;
-  return <><DialogChrome /><Focusable flow-children="row" className="necro-expanded" onScroll={(e: any) => { e.currentTarget.scrollTop = 0; }}
+  return <><DialogChrome /><Focusable flow-children="row" navEntryPreferPosition={NavEntryPositionPreferences.MAINTAIN_X} className="necro-expanded" onScroll={(e: any) => { e.currentTarget.scrollTop = 0; }}
     style={{ display: "flex", width: "96vw", height: "min(80vh, calc(100vh - 160px))", marginLeft: "calc((100% - 96vw) / 2)",
-      boxSizing: "border-box", overflow: "hidden", borderRadius: 12, color: "#f4f5f7", background: "#111820",
+      boxSizing: "border-box", overflow: "hidden", borderRadius: 12, color: "#f4f5f7", background: "#0e151d",
       boxShadow: "0 22px 60px #0008" }}>
-    <style>{`.necro-expanded-side {width:240px;padding:14px;box-sizing:border-box;}
-      .necro-expanded-body {padding:22px 24px;}
-      @media(max-width:900px),(max-height:640px){.necro-expanded-side{width:190px;padding:9px;}
+    <style>{`.necro-expanded-side {width:256px;padding:14px;box-sizing:border-box;}
+      .necro-expanded-body {padding:24px 28px 18px;}
+      @media(max-width:900px),(max-height:640px){.necro-expanded-side{width:220px;padding:9px;}
       .necro-expanded-body{padding:12px 14px;}}
       .necro-expanded-side::-webkit-scrollbar{display:none;}`}</style>
     <Focusable flow-children="column" className="necro-expanded-side"
-      style={{ flexShrink: 0, minHeight: 0, overflow: "hidden", display: "flex", flexDirection: "column", background: "#202b34" }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 9, fontSize: 19, fontWeight: 800, padding: "8px 8px 17px", flexShrink: 0 }}>{icon}{brand}</div>
-      <Focusable flow-children="column" className="necro-expanded-sections" style={{ flex: 1, minHeight: 0, overflowY: "auto", overflowX: "hidden", padding: 3 }}>
+      style={{ flexShrink: 0, minHeight: 0, overflow: "hidden", display: "flex", flexDirection: "column", borderRight: LINE }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 9, fontSize: 18, fontWeight: 800, minHeight: 32, boxSizing: "content-box", padding: "7px 8px 17px", flexShrink: 0 }}>{icon}{brand}</div>
+      <Focusable flow-children="column" className="necro-expanded-sections" style={{ flex: "0 1 auto", minHeight: 0, overflowY: "auto", overflowX: "hidden", padding: "5px 5px 2px",
+          boxSizing: "border-box", borderRadius: 11, background: "rgba(0,0,0,.3)", border: LINE, scrollbarWidth: "none" } as any}>
         {sections.map(s => <Item key={s.id} section={s} active={s.id === selected} onClick={() => onSelect(s.id)} />)}
       </Focusable>
-      <div style={{ flexShrink: 0, paddingTop: 12 }}><Item section={{ id: "close", label: closeLabel }} active={false} onClick={onClose} /></div>
+      <div style={{ flexShrink: 0, marginTop: "auto", paddingTop: 12 }}><Item section={{ id: "close", label: closeLabel, icon: <PanelIcon /> }} badge="B" active={false} onClick={onClose} /></div>
     </Focusable>
     <Focusable flow-children="column" className="necro-expanded-body" style={{ flex: 1, minWidth: 0, minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden", boxSizing: "border-box" }}>
-      <div style={{ flexShrink: 0, fontSize: 23, fontWeight: 800, paddingBottom: 14, marginBottom: 12, borderBottom: "1px solid #ffffff18" }}>{title}</div>
+      <div style={{ flexShrink: 0, fontSize: 23, fontWeight: 800, paddingBottom: 15, marginBottom: 14, borderBottom: LINE }}>{title}</div>
       <div key={selected} style={{ flex: 1, minHeight: 0, overflowY: "auto", overflowX: "hidden", padding: 4 }}>{children}</div>
     </Focusable>
   </Focusable></>;

@@ -7,6 +7,7 @@ import {
   staticClasses,
   DialogButton,
   Focusable,
+  NavEntryPositionPreferences,
   Router,
   Navigation,
   ConfirmModal,
@@ -55,7 +56,7 @@ const TabBtn = ({ active, focused, sub, onClick, onFocus, onBlur, children }: an
 
 // Rangée d'onglets = UN arrêt de nav vertical (gauche/droite circule entre les onglets).
 const TabRow = ({ sub, children }: any) => (
-  <Focusable role="tablist" flow-children="row"
+  <Focusable role="tablist" flow-children="row" navEntryPreferPosition={NavEntryPositionPreferences.MAINTAIN_X}
     style={{ display: "flex", gap: 3, marginTop: sub ? 6 : 10, width: "100%", boxSizing: "border-box",
       ...(sub ? { padding: "0 3px" } : { ...CARD, padding: 3 }) }}>
     {children}
@@ -107,7 +108,7 @@ function ShortcutSetting({ label, desc, buttons, color, save }: {
         <div style={{ fontSize: 10, opacity: 0.6, color: "#fff", marginTop: 2 }}>{desc}</div>
       </PanelSectionRow>
       <PanelSectionRow>
-        <Focusable flow-children="row" style={{ display: "flex", gap: 6, width: "100%" }}>
+        <Focusable flow-children="row" navEntryPreferPosition={NavEntryPositionPreferences.MAINTAIN_X} style={{ display: "flex", gap: 6, width: "100%" }}>
           <div style={{ flex: 1, minWidth: 0 }}>
             <ActionCard color={color} disabled={capturing} onClick={async () => {
               setMsg(""); setCapturing(true);
@@ -583,7 +584,7 @@ function StreamControls({ platform, color, ready, beforeStart, clip }: {
       )}
       {mine && (
         <PanelSectionRow>
-          <Focusable flow-children="row" style={{ display: "flex", gap: 6, width: "100%" }}>
+          <Focusable flow-children="row" navEntryPreferPosition={NavEntryPositionPreferences.MAINTAIN_X} style={{ display: "flex", gap: 6, width: "100%" }}>
             <div style={{ flex: 1, minWidth: 0 }}>
               <ActionCard color={brb ? DANGER : color} active={brb}
                 disabled={brbBusy} onClick={toggleBrb}>
@@ -687,7 +688,7 @@ function CustomSection({ onChange }: { onChange: () => void }) {
           onChange={(e: any) => setKeyInput(e?.target?.value ?? "")} />
       </PanelSectionRow>
       <PanelSectionRow>
-        <Focusable flow-children="row" style={{ display: "flex", gap: 6, width: "100%" }}>
+        <Focusable flow-children="row" navEntryPreferPosition={NavEntryPositionPreferences.MAINTAIN_X} style={{ display: "flex", gap: 6, width: "100%" }}>
           <div style={{ flex: 1, minWidth: 0 }}>
             <ActionCard color={CUSTOM} disabled={!urlInput.trim() && !keyInput.trim()}
               onClick={() => {
@@ -829,7 +830,7 @@ function YouTubeSection({ onChange }: { onChange: () => void }) {
               onChange={(e: any) => setKeyInput(e?.target?.value ?? "")} />
           </PanelSectionRow>
           <PanelSectionRow>
-            <Focusable flow-children="row" style={{ display: "flex", gap: 6, width: "100%" }}>
+            <Focusable flow-children="row" navEntryPreferPosition={NavEntryPositionPreferences.MAINTAIN_X} style={{ display: "flex", gap: 6, width: "100%" }}>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <ActionCard color={YOUTUBE} disabled={!keyInput.trim()}
                   onClick={() => { save({ key: keyInput }); setKeyInput(""); }}>
@@ -1624,7 +1625,7 @@ function AlertsSetting() {
           onChange={(e: any) => setUrlInput(e?.target?.value ?? "")} />
       </PanelSectionRow>
       <PanelSectionRow>
-        <Focusable flow-children="row" style={{ display: "flex", gap: 6, width: "100%" }}>
+        <Focusable flow-children="row" navEntryPreferPosition={NavEntryPositionPreferences.MAINTAIN_X} style={{ display: "flex", gap: 6, width: "100%" }}>
           <div style={{ flex: 1, minWidth: 0 }}>
             <ActionCard color={TWITCH} disabled={!urlInput.trim()}
               onClick={() => { save({ url: urlInput }); setUrlInput(""); }}>
@@ -2123,8 +2124,8 @@ function ExpandedContent({ closeModal }: { closeModal?: () => void }) {
   useEffect(() => () => { expandedModal = null; openingExpanded = false; }, []);
   const sections: ExpandedSection[] = [
     ...streamTabs().map(({ tab, label, icon }) => ({ id: "stream:" + tab, label, icon, color: TWITCH })),
-    { id: "output", label: t("tab_output"), icon: <IcSliders /> },
-    { id: "config", label: t("tab_config"), icon: <IcGear /> },
+    { id: "output", label: t("tab_output"), icon: <IcSliders />, color: TWITCH },
+    { id: "config", label: t("tab_config"), icon: <IcGear />, color: TWITCH },
   ];
   const id = sectionId(value);
   return <Modal closeModal={closeModal} onCancel={closeModal} bAllowFullSize>

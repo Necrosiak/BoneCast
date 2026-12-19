@@ -78,3 +78,21 @@ test('accessibility: tabs say which one is open, Steam contrast and motion optio
   assert.match(src('components/Kit.tsx'), /prefers-contrast: more[\s\S]*prefers-reduced-motion: reduce/);
   assert.match(src('components/Icons.tsx'), /<C aria-hidden="true"/);
 });
+
+test('a Steam class with two names still gives valid rules, and the slider keeps our colour', () => {
+  ui.gamepadDialogClasses = { Field: 'Aa- Bb-' };
+  const [style] = all(Kit({ children: null }), 'style');
+  delete ui.gamepadDialogClasses;
+  const css = [].concat(style.props.children).join('');
+  assert.match(css, /\.Aa-\.Aa-/);
+  assert.doesNotMatch(css, /Bb-/);
+  assert.match(css, /\.bc-slider \.SliderTrack\.SliderTrack \{ --left-track-color: #9146ff/);
+});
+
+test('up and down keep the column in every row', () => {
+  for (const f of ['index.tsx', 'ExpandedFrame.tsx']) {
+    const src = fs.readFileSync(path.join(__dirname, '../src', f), 'utf8');
+    for (const m of src.matchAll(/flow-children="row"/g))
+      assert.match(src.slice(m.index, m.index + 120), /MAINTAIN_X/, f);
+  }
+});
