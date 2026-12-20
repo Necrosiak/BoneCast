@@ -11,6 +11,7 @@ tout le reste. Ce fichier ne fait que le calcul des liens ; main.py les pose.
 """
 
 VIRTUAL = ("steamcord_", "bonecast_")
+TTS = "bonecast_tts"                # voix qui lit le chat (chat_tts.py, #37)
 
 
 def _props(obj):
@@ -33,10 +34,12 @@ def _targets(channel, dest):
     return [dest[c] for c in ((side,) if side else ("FL", "FR")) if c in dest]
 
 
-def plan(objs, game_sink, discord_sink, only_sink=""):
+def plan(objs, game_sink, discord_sink, only_sink="", split_discord=True, tts=False):
     """(liens voulus, liens à nous déjà posés), en couples (port de sortie, port
     d'entrée), d'après `pw-dump`. `only_sink` : ne garder comme son du jeu que ce
-    qui joue sur cette sortie. None si les sorties virtuelles manquent."""
+    qui joue sur cette sortie. `split_discord` : mettre Discord à part, sinon il
+    reste avec le jeu. `tts` : faire entendre dans le live la voix qui lit le chat.
+    None si les sorties virtuelles manquent."""
     nodes, ports, links = {}, {}, []
     for o in objs:
         kind = str(o.get("type", "")).rsplit(":", 1)[-1]
@@ -69,7 +72,11 @@ def plan(objs, game_sink, discord_sink, only_sink=""):
         if props.get("media.class") != "Stream/Output/Audio" or props.get("node.link-group") in echo:
             continue
         outs = {i for o, _, i, _ in links if o == node and i not in ours}
-        if is_discord(props):
+        if TTS in (props.get("media.name"), props.get("node.name")):
+            if not tts:
+                continue
+            to = dest[game_sink]
+        elif split_discord and is_discord(props):
             to = dest[discord_sink]
         elif only_sink and not any(
                 n == only_sink or n.startswith(VIRTUAL)      # déplacé par Steamcord

@@ -282,6 +282,14 @@ class Plugin:
     # #7 : pastille « en direct » en haut de l'écran
     _LIVEBAR_DEFAULTS = {"on": False, "pos": "tc", "status": True, "timer": True, "opacity": 0.7}
     _LIVEBAR_POS = ("tl", "tc", "tr", "bl", "bc", "br")
+    # #37 : lecture du chat à voix haute (chat_tts.py), pendant un live seulement
+    _TTS_DEFAULTS = {"on": False, "stream": False, "names": True, "volume": 80,
+                     "speed": 100, "gap": 3, "voice": "auto", "natural": ""}
+    _TTS_LIMITS = {"volume": (10, 100), "speed": (60, 160), "gap": (1, 30)}
+    _tts_proc = None
+    _tts_say = None                            # essai de la voix
+    _tts_lock = None
+    _tts_dl = None                             # voix naturelle en téléchargement : {"id", "pct"}
     _livebar_task = None
     _livebar_proc = None
     _record_only = False                       # session sans RTMP (enregistrement seul)
@@ -299,6 +307,7 @@ class Plugin:
     # ── Pont audio Discord (activable si Steamcord présent) ───────────────────
     _DISCORD_SINK = "bonecast_discord"         # sortie virtuelle : voix Discord
     _GAME_SINK = "bonecast_game"               # sortie virtuelle : tout le reste
+    _ba_args = ("", True)                      # (sortie choisie, Discord à part)
     _ba_watch = None                           # tâche qui relie les nouveaux programmes
 
     # ── Config par compte Steam ─────────────────────────────────────────────
@@ -389,6 +398,7 @@ class Plugin:
             "steamcord": cls._steamcord_present(),
             "webcam": cls._webcam_cfg(cfg),
             "livebar": cls._livebar_cfg(cfg),
+            "tts": cls._tts_public(cfg),
             "platform": cls._stream_platform if (cls._stream_proc is not None
                                                  and cls._stream_proc.returncode is None) else None,
             "youtube": {
@@ -2316,7 +2326,8 @@ class Plugin:
         from json import loads
         _, out = await cls._pw_run("pw-dump")
         res = _load_audio_split().plan(loads(out.decode("utf-8", "replace") or "[]"),
-                                       cls._GAME_SINK, cls._DISCORD_SINK, only_sink)
+                                       cls._GAME_SINK, cls._DISCORD_SINK, only_sink,
+                                       cls._ba_args[1], cls._tts_cfg()["stream"])
         if res is None:
             return False
         wanted, have = res
@@ -2327,11 +2338,12 @@ class Plugin:
         return True
 
     @classmethod
-    async def _audio_bridge_start(cls, only_sink=""):
+    async def _audio_bridge_start(cls, only_sink="", split_discord=True):
         """Sépare le jeu de Discord ; renvoie leurs deux moniteurs, ou None si ce
         système ne le permet pas (le live capte alors la sortie entière)."""
         from asyncio import create_task, sleep
         await cls._audio_bridge_stop()
+        cls._ba_args = (only_sink, split_discord)
         if not shutil.which("pw-dump") or not shutil.which("pw-link"):
             logger.warning("[audio] pw-dump ou pw-link absent → Discord reste mêlé au son du jeu")
             return None
@@ -3180,19 +3192,21 @@ class Plugin:
         # Si Steamcord est présent, sépare la voix Discord du son du jeu : elle
         # n'entre dans le live que si la case est cochée.
         mon = await cls._default_monitor(st.get("game_device"))
+        # #37 : même séparation pour la voix qui lit le chat, hors du live par défaut.
         split = None
-        if cls._steamcord_present():
+        sc = cls._steamcord_present()
+        if sc or (cls._tts_cfg(cfg)["on"] and not record_only):
             # Sortie choisie mais débranchée : _default_monitor a pris celle par
             # défaut ; ici, on prend alors tout ce qui n'est pas Discord.
             chosen = st.get("game_device") or ""
             try:
-                split = await cls._audio_bridge_start(chosen if mon == f"{chosen}.monitor" else "")
+                split = await cls._audio_bridge_start(chosen if mon == f"{chosen}.monitor" else "", sc)
             except Exception as e:
                 logger.warning(f"[audio] bridge start: {e!r}")
                 await cls._audio_bridge_stop()
         disc_mon = None
         if split:
-            mon, disc_mon = split["game"], split["discord"]
+            mon, disc_mon = split["game"], split["discord"] if sc else None
         w, h = cls._RES_PRESETS.get(st["resolution"], (1280, 720))
         fps = int(st["fps"]); vb = int(st["bitrate"]); ab = int(st["audio_bitrate"])
         # Taille et cadence de la CAPTURE = celles du stream (avant : 1280x720@30
@@ -3532,6 +3546,7 @@ class Plugin:
             cls._livebar_refresh()               # #7 : pastille « en direct »
             if not record_only:
                 create_task(cls._overlay_follow_live(want))
+                create_task(cls._tts_sync())     # #37 : voix qui lit le chat
             return {"ok": True}
         except Exception as e:
             logger.warning(f"[stream] start failed: {e!r}")
@@ -4057,6 +4072,213 @@ class Plugin:
         except Exception as e:
             logger.warning(f"[overlay] suivre le live : {e!r}")
 
+    # ── Lecture du chat à voix haute (BoneCast #37) ──────────────────────────
+    # La voix sort sur la sortie normale : sans la séparation du son, elle serait
+    # captée avec le jeu. Pas de séparation et option « dans le live » décochée =
+    # on ne lit pas, plutôt que de la faire entendre aux spectateurs.
+    @classmethod
+    def _tts_cfg(cls, cfg=None):
+        cfg = cls._load_cfg() if cfg is None else cfg
+        v = {**cls._TTS_DEFAULTS, **(cfg.get("tts") or {})}
+        for k in ("on", "stream", "names"):
+            v[k] = bool(v[k])
+        for k, (lo, hi) in cls._TTS_LIMITS.items():
+            try:
+                v[k] = max(lo, min(hi, int(v[k])))
+            except (TypeError, ValueError):
+                v[k] = cls._TTS_DEFAULTS[k]
+        if v["voice"] not in cls._UI_LOCALES:
+            v["voice"] = "auto"
+        if v["natural"] not in cls._natural().VOICES:
+            v["natural"] = ""
+        return v
+
+    @staticmethod
+    def _natural():
+        """natural_voice.py : catalogue, téléchargement et suppression des voix naturelles."""
+        return _load_overlay_module("natural_voice")
+
+    @classmethod
+    def _tts_lang(cls, cfg, v):
+        if v["voice"] != "auto":
+            return v["voice"]
+        return cfg.get("ui_locale") if cfg.get("ui_locale") in cls._UI_LOCALES else "en"
+
+    @staticmethod
+    def _tts_ready():
+        return bool((shutil.which("espeak-ng") or shutil.which("espeak")) and shutil.which("pacat"))
+
+    @classmethod
+    def _tts_blocked(cls, v):
+        """Live en cours dont le son ne peut pas laisser la voix de côté."""
+        return cls._live_platform() is not None and not v["stream"] and cls._ba_watch is None
+
+    @classmethod
+    def _tts_public(cls, cfg=None):
+        cfg = cls._load_cfg() if cfg is None else cfg
+        v = cls._tts_cfg(cfg)
+        return {**v, "voices": cls._natural().catalog(cls._tts_lang(cfg, v)), "dl": cls._tts_dl,
+                "live": cls._live_platform() is not None, "ready": cls._tts_ready(), "blocked": v["on"] and cls._tts_blocked(v),
+                "reading": cls._tts_proc is not None and cls._tts_proc.returncode is None}
+
+    @classmethod
+    def _tts_write(cls, cfg=None):
+        """Réglages relus par chat_tts.py avant chaque message."""
+        cfg = cls._load_cfg() if cfg is None else cfg
+        v = cls._tts_cfg(cfg)
+        v["voice"] = cls._tts_lang(cfg, v)
+        if v["natural"] and cls._natural().VOICES[v["natural"]][0] != v["voice"]:
+            v["natural"] = ""                  # choisie pour une autre langue
+        d = cls._overlay_state_dir()
+        os.makedirs(d, exist_ok=True)
+        path = os.path.join(d, "tts.json")
+        with open(path + ".tmp", "w") as f:
+            dump(v, f)
+        os.replace(path + ".tmp", path)
+        return path
+
+    @classmethod
+    def _tts_sources(cls, cfg):
+        """Chat du live en cours ; les deux pour un live RTMP (restream.io…)."""
+        live, args = cls._live_platform(), []
+        tw = (cfg.get("channel") or (cfg.get("oauth") or {}).get("login") or "").strip()
+        yt = cls._yt_chat_source(cfg)
+        if tw and live in ("twitch", "custom"):
+            args += ["--twitch", tw]
+        if yt and live in ("youtube", "custom"):
+            args += ["--youtube", yt]
+        return args
+
+    @classmethod
+    async def _tts_spawn(cls, *args):
+        from asyncio import create_subprocess_exec
+        from subprocess import PIPE, STDOUT
+        base = Path(DECKY_PLUGIN_DIR)
+        script = base / "twitch_overlay" / "chat_tts.py"
+        if not script.exists():
+            script = base / "defaults" / "twitch_overlay" / "chat_tts.py"
+        proc = await create_subprocess_exec(
+            "/usr/bin/python3", str(script), "--config", cls._tts_write(), *args,
+            env=bcenv.user_env(), stdout=PIPE, stderr=STDOUT)
+        create_task(stream_watcher(proc.stdout, prefix=""))
+        return proc
+
+    @classmethod
+    async def _tts_stop(cls, attr="_tts_proc"):
+        from asyncio import wait_for
+        proc = getattr(cls, attr)
+        setattr(cls, attr, None)
+        if proc is None or proc.returncode is not None:
+            return
+        try:
+            proc.terminate()
+            await wait_for(proc.wait(), 2)
+        except Exception:
+            try:
+                proc.kill()
+            except ProcessLookupError:
+                pass
+
+    @classmethod
+    async def _tts_sync(cls):
+        """Lance ou arrête la voix selon le live et les réglages."""
+        if cls._tts_lock is None:
+            cls._tts_lock = Lock()
+        async with cls._tts_lock:
+            try:
+                cfg = cls._load_cfg()
+                v = cls._tts_cfg(cfg)
+                src = cls._tts_sources(cfg) if v["on"] and cls._tts_ready() else []
+                if src and cls._tts_blocked(v):
+                    logger.warning("[tts] son non séparé : pas de lecture pendant ce live")
+                    src = []
+                running = cls._tts_proc is not None and cls._tts_proc.returncode is None
+                if src and not running:
+                    cls._tts_proc = await cls._tts_spawn(*src)
+                    logger.info("[tts] lecture du chat démarrée")
+                elif not src and cls._tts_proc is not None:
+                    await cls._tts_stop()
+            except Exception as e:
+                logger.warning(f"[tts] {e!r}")
+
+    @classmethod
+    async def set_tts(cls, settings=None):
+        cfg = cls._load_cfg()
+        v = cls._tts_cfg(cfg)
+        if isinstance(settings, dict):
+            v.update({k: settings[k] for k in cls._TTS_DEFAULTS if settings.get(k) is not None})
+        cfg["tts"] = v
+        v = cfg["tts"] = cls._tts_cfg(cfg)
+        cls._save_cfg(cfg)
+        cls._tts_write(cfg)
+        # « Dans le live » changé en plein live : les liens suivent tout de suite.
+        if cls._ba_watch is not None and isinstance(settings, dict) and "stream" in settings:
+            try:
+                await cls._audio_bridge_sync(cls._ba_args[0])
+            except Exception as e:
+                logger.warning(f"[tts] séparation : {e!r}")
+        await cls._tts_sync()
+        return {"ok": True, "tts": cls._tts_public(cfg)}
+
+    @classmethod
+    async def get_tts(cls):
+        return cls._tts_public()
+
+    @classmethod
+    async def _tts_voice_cmd(cls, action, voice):
+        from asyncio import create_subprocess_exec
+        from subprocess import PIPE, STDOUT
+        return await create_subprocess_exec(
+            "/usr/bin/python3", cls._natural().__file__, action, voice,
+            env=bcenv.user_env(), stdout=PIPE, stderr=STDOUT)
+
+    @classmethod
+    async def download_tts_voice(cls, voice=""):
+        """Télécharge le moteur et une voix naturelle, à la demande seulement. Jamais
+        pendant un live : l'envoi du live a besoin de la connexion."""
+        if voice not in cls._natural().VOICES or cls._tts_dl is not None:
+            return {"ok": False, "error": "busy"}
+        if cls._live_platform() is not None:
+            return {"ok": False, "error": "live"}
+        cls._tts_dl, last = {"id": voice, "pct": 0}, ""
+        try:
+            proc = await cls._tts_voice_cmd("install", voice)
+            while line := await proc.stdout.readline():
+                last = line.decode(errors="ignore").strip()
+                if last.startswith("P "):
+                    cls._tts_dl["pct"] = int(last[2:])
+            ok = await proc.wait() == 0
+        except Exception as e:
+            ok, last = False, repr(e)
+        finally:
+            cls._tts_dl = None
+        if not ok:
+            logger.warning(f"[tts] voix {voice} : {last[:200]}")
+            return {"ok": False, "error": "download"}
+        logger.info(f"[tts] voix {voice} installée")
+        return await cls.set_tts({"natural": voice})
+
+    @classmethod
+    async def remove_tts_voice(cls, voice=""):
+        if voice not in cls._natural().VOICES or cls._tts_dl is not None:
+            return {"ok": False, "error": "busy"}
+        await (await cls._tts_voice_cmd("remove", voice)).wait()
+        return await cls.set_tts({"natural": ""})
+
+    @classmethod
+    async def test_tts(cls, text=""):
+        """Dit une phrase avec les réglages actuels (bouton « Essayer la voix »)."""
+        if not cls._tts_ready():
+            return {"ok": False, "error": "no_engine"}
+        if cls._tts_blocked(cls._tts_cfg()):
+            return {"ok": False, "error": "blocked"}
+        text = str(text or "").strip()[:160]
+        if not text:
+            return {"ok": False, "error": "empty"}
+        await cls._tts_stop("_tts_say")
+        cls._tts_say = await cls._tts_spawn(f"--say={text}")
+        return {"ok": True}
+
     # ── Pastille « en direct » au-dessus du jeu (BoneCast #7) ────────────────
     # gamescope ne montre qu'une fenêtre overlay à la fois : la pastille est
     # peinte par celle que BoneCast a déjà ouverte (chat, aperçu webcam, lives
@@ -4452,6 +4674,7 @@ class Plugin:
         await cls._stop_cam_relay()
         await cls._stop_camera_feeder()
         await cls._stop_alerts()                 # #28 : ferme la page d'alertes
+        await cls._tts_sync()                    # #37 : la voix se tait avec le live
         cls._pad_refresh()                       # #30 : plus de lecture manette
         await cls._audio_bridge_stop()           # retire la séparation jeu / Discord
         cls._reset_mic_state()
@@ -4658,6 +4881,12 @@ class Plugin:
                 cls._livebar_proc.terminate()
         except Exception:
             pass
+        for p in (cls._tts_proc, cls._tts_say):
+            try:
+                if p and p.returncode is None:
+                    p.terminate()
+            except Exception:
+                pass
         try:
             if cls._overlay_proc and cls._overlay_proc.returncode is None:
                 cls._overlay_proc.terminate()

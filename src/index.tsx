@@ -898,7 +898,7 @@ function LiveTab() {
   };
   return (
     <>
-      <PanelSection>
+      <PanelSection title={t("tab_live")} icon={<IcBroadcast />}>
         <PanelSectionRow>
           <DropdownItem label={t("live_platform")} selectedOption={platform} disabled={!!active}
             rgOptions={[
@@ -910,9 +910,9 @@ function LiveTab() {
         <StreamControls key={platform} platform={platform as StreamPlatform} color={color} ready={ready}
           clip={platform === "twitch"} beforeStart={platform === "twitch" ? beforeStart : undefined} />
       </PanelSection>
-      <PanelSection>
+      <PanelSection title={t("health_title")} icon={<IcHealth />}>
         <PanelSectionRow>
-          <ToggleField label={<><IcHealth /> {t("health_show")}</>} description={t("health_show_desc")} checked={showHealth}
+          <ToggleField label={t("health_show")} description={t("health_show_desc")} checked={showHealth}
             onChange={(v: boolean) => {
               setShowHealth(v);
               try { localStorage.setItem(HEALTH_SHOWN_KEY, v ? "1" : "0"); } catch {}
@@ -942,9 +942,9 @@ function ChatTab() {
   });
   return (
     <>
-      <PanelSection>
+      <PanelSection title={t("chat_platform")} icon={<IcChat />}>
         <PanelSectionRow>
-          <DropdownItem label={t("chat_platform")} selectedOption={platform}
+          <DropdownItem label={t("live_platform")} selectedOption={platform}
             rgOptions={[
               { data: "twitch", label: <><FaTwitch style={{ verticalAlign: "-0.125em" }} /> Twitch</> },
               { data: "youtube", label: <><FaYoutube style={{ verticalAlign: "-0.125em" }} /> YouTube</> },
@@ -956,7 +956,149 @@ function ChatTab() {
         </PanelSectionRow>
       </PanelSection>
       <ChatSection key={platform} platform={platform} />
+      <TtsSection />
     </>
+  );
+}
+
+// #37 : lecture du chat à voix haute. Deux choix séparés, désactivés au départ :
+// l'entendre soi-même, et la faire entendre aussi aux spectateurs.
+const VOICES: [string, string][] = [["en", "English"], ["fr", "Français"], ["de", "Deutsch"], ["es", "Español"],
+  ["it", "Italiano"], ["pt", "Português"], ["nl", "Nederlands"], ["pl", "Polski"], ["ru", "Русский"],
+  ["zh-CN", "中文"], ["ja", "日本語"], ["ko", "한국어"]];
+function useTts(): [any, (patch: any) => void] {
+  const [v, setV] = useState<any>(null);
+  useEffect(() => { call<[], any>("get_config").then((c: any) => setV(c?.tts || null)).catch(() => {}); }, []);
+  const push = (patch: any) => {
+    setV((prev: any) => ({ ...prev, ...patch }));
+    call<[any], any>("set_tts", patch).then((r: any) => {
+      // Seulement l'état : une réponse en retard ne doit pas ramener un curseur en arrière.
+      if (r?.tts) setV((prev: any) => ({ ...prev, ready: r.tts.ready, blocked: r.tts.blocked, voices: r.tts.voices, live: r.tts.live }));
+    }).catch(() => {});
+  };
+  return [v, push];
+}
+const TtsStream = ({ v, push }: { v: any; push: (patch: any) => void }) => (
+  <PanelSectionRow>
+    <ToggleField label={t("tts_stream")} description={t("tts_stream_desc")} checked={!!v.stream}
+      onChange={(on: boolean) => push({ stream: on })} bottomSeparator="none" />
+  </PanelSectionRow>
+);
+function TtsSoundRow() {
+  const [v, push] = useTts();
+  return v?.on ? <TtsStream v={v} push={push} /> : null;
+}
+// Voix naturelle : facultative, téléchargée seulement quand on le demande. La voix
+// légère du système reste celle de départ, et prend le relais en cas de souci.
+function TtsNatural({ v, push }: { v: any; push: (patch: any) => void }) {
+  const [dl, setDl] = useState<any>(v.dl);
+  const [err, setErr] = useState("");
+  const [voices, setVoices] = useState<any[]>(v.voices || []);
+  const [pick, setPick] = useState<string>(v.natural || "");
+  useEffect(() => setVoices(v.voices || []), [v.voices]);
+  const refresh = () => call<[], any>("get_tts").then((r: any) => {
+    setDl(r?.dl || null);
+    setVoices(r?.voices || []);
+  }).catch(() => {});
+  useEffect(() => {
+    if (!dl) return;
+    const id = setInterval(refresh, 1000);
+    return () => clearInterval(id);
+  }, [!!dl]);
+  if (!voices.length) return null;
+  const voice = voices.find((x: any) => x.id === pick);
+  const choose = (id: string) => {
+    setPick(id);
+    setErr("");
+    if (!id || voices.find((x: any) => x.id === id)?.installed) push({ natural: id });
+  };
+  const run = async (method: string) => {
+    setErr("");
+    if (method === "download_tts_voice") setDl({ id: pick, pct: 0 });
+    const r: any = await call<[string], any>(method, pick).catch(() => null);
+    if (!r?.ok) setErr(t(r?.error === "live" ? "tts_dl_live" : "tts_dl_fail"));
+    else if (method === "remove_tts_voice") setPick("");
+    refresh();
+  };
+  return (
+    <>
+      <PanelSectionRow>
+        <DropdownItem label={t("tts_engine")} selectedOption={voice ? pick : ""} disabled={!!dl}
+          rgOptions={[{ data: "", label: t("tts_light") },
+            ...voices.map((x: any) => ({ data: x.id, label: t("tts_natural", { v: x.name }) }))]}
+          onChange={(e: any) => choose(e.data)} />
+      </PanelSectionRow>
+      {voice && (
+        <PanelSectionRow>
+          <div style={{ fontSize: 11, opacity: 0.65, lineHeight: 1.35 }}>{t("tts_natural_desc")}</div>
+        </PanelSectionRow>
+      )}
+      {voice && (
+        <PanelSectionRow>
+          {voice.installed && !dl
+            ? <ActionCard onClick={() => run("remove_tts_voice")}>{t("tts_rm")}</ActionCard>
+            : <ActionCard disabled={!!dl || v.live} onClick={() => run("download_tts_voice")}>
+                {dl ? t("tts_dl_run", { v: dl.pct }) : t("tts_dl", { v: voice.mb })}
+              </ActionCard>}
+        </PanelSectionRow>
+      )}
+      {voice && (err || (v.live && !voice.installed)) && (
+        <PanelSectionRow>
+          <div style={{ fontSize: 11, color: "#ffcc8a", lineHeight: 1.35 }}>{err || t("tts_dl_live")}</div>
+        </PanelSectionRow>
+      )}
+    </>
+  );
+}
+
+function TtsSection() {
+  const [v, push] = useTts();
+  const [msg, setMsg] = useState("");
+  if (!v) return null;
+  const test = async () => {
+    setMsg("");
+    const r: any = await call<[string], any>("test_tts", t("tts_sample")).catch(() => null);
+    if (!r?.ok) setMsg(t(r?.error === "no_engine" ? "tts_no_engine" : r?.error === "blocked" ? "tts_next_live" : "err_generic"));
+  };
+  const slider = (key: string, min: number, max: number, step: number) => (
+    <PanelSectionRow>
+      <SliderField label={t("tts_" + key, { v: v[key] })} value={v[key]} min={min} max={max} step={step}
+        showValue={false} onChange={(n: number) => push({ [key]: n })} bottomSeparator="none" />
+    </PanelSectionRow>
+  );
+  const warning = !v.ready ? t("tts_no_engine") : v.on && v.blocked ? t("tts_next_live") : msg;
+  return (
+    <PanelSection title={t("tts_title")} icon={<IcSound />}>
+      <PanelSectionRow>
+        <ToggleField label={t("tts_on")} description={t("tts_on_desc")} checked={!!v.on} disabled={!v.ready && !v.on}
+          onChange={(on: boolean) => push({ on })} bottomSeparator="none" />
+      </PanelSectionRow>
+      {warning && <PanelSectionRow><div style={{ fontSize: 11, color: "#ffcc8a", lineHeight: 1.35 }}>{warning}</div></PanelSectionRow>}
+      {!!v.on && (
+        <>
+          <TtsStream v={v} push={push} />
+          <PanelSectionRow>
+            <ToggleField label={t("tts_names")} checked={!!v.names}
+              onChange={(names: boolean) => push({ names })} bottomSeparator="none" />
+          </PanelSectionRow>
+          {slider("gap", 1, 30, 1)}
+          <PanelSectionRow>
+            <div style={{ fontSize: 11, opacity: 0.65, lineHeight: 1.35 }}>{t("tts_spam")}</div>
+          </PanelSectionRow>
+          {slider("volume", 10, 100, 5)}
+          {slider("speed", 60, 160, 10)}
+          <PanelSectionRow>
+            <DropdownItem label={t("tts_voice")} selectedOption={v.voice}
+              rgOptions={[{ data: "auto", label: t("tts_voice_auto") }, ...VOICES.map(([data, label]) => ({ data, label }))]}
+              onChange={(e: any) => push({ voice: e.data })} />
+          </PanelSectionRow>
+          <TtsNatural key={v.voice} v={v} push={push} />
+          <PanelSectionRow>
+            <ActionCard disabled={!v.ready} onClick={test}><IcSound /> {t("tts_test")}</ActionCard>
+          </PanelSectionRow>
+        </>
+      )}
+    </PanelSection>
   );
 }
 
@@ -1376,6 +1518,7 @@ function StreamSettings({ platform }: { platform: StreamPlatform }) {
               onChange={(v: boolean) => pushSt({ discord_audio: v })} bottomSeparator="none" />
           </PanelSectionRow>
         )}
+        <TtsSoundRow />
         {/* #19 : mixeur, appliqué en direct pendant un live. */}
         <PanelSectionRow>
           <div style={{ fontSize: 11, opacity: 0.65, lineHeight: 1.35 }}>{t("mix_hint")}</div>
@@ -1839,7 +1982,7 @@ function AboutSection() {
 function MenuEntrySection() {
   const [on, setOn] = useState(menuEntryEnabled);
   return (
-    <PanelSection>
+    <PanelSection title={t("sec_menu")} icon={<IcTv />}>
       <PanelSectionRow>
         <ToggleField label={t("menu_entry")} description={t("menu_entry_desc")} checked={on}
           onChange={(v: boolean) => { setOn(v); setMenuEntryEnabled(v); }} bottomSeparator="none" />

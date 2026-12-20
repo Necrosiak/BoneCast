@@ -17,7 +17,7 @@ Een [Decky Loader](https://github.com/SteamDeckHomebrew/decky-loader)-plugin voo
 ## Functies
 
 - 🔴 **Twitch, YouTube of elke RTMP-dienst** (TikTok, Kick…): bij Twitch en YouTube inloggen met een code, zonder streamsleutel
-- 💬 **Chat over het spel**, met emotes, subs, raids en Super Chats
+- 💬 **Chat over het spel**, [die een stem je kan voorlezen](FEATURES.nl.md#voice), met emotes, subs, raids en Super Chats
 - 📷 **Webcam of PNG-avatar** die de stem volgt
 - ⏸️ **Pauzescherm** met eigen afbeelding of video, en microfoon live dempen
 - 🎬 **Directe Twitch-clips en lokale opname**, ook zonder stream

@@ -22,6 +22,22 @@ BoneCast zet alles wat je nodig hebt om te streamen naar **Twitch** rechtstreeks
 - **Live microfoon dempen** — schakel je microfoon **op de stream** uit met één tik, zonder de uitzending te stoppen (en zonder je Discord-gesprek te dempen).
 - **Streaminstellingen per account** — resolutie, fps, video-/audiobitrate, keyframe-interval en een **automatisch gedetecteerde encoder** (NVENC ▸ VAAPI ▸ software-x264). Alleen encoders die echt werken op jouw hardware worden aangeboden.
 - **Discord-audiobrug** *(wanneer [Steamcord](https://github.com/Necrosiak/Steamcord) is geïnstalleerd)*: een optionele schakelaar mengt je **Discord-stem** in de stream, zodat je groep hoorbaar is voor de kijkers — terwijl jij hen gewoon blijft horen.
+- **Chat voorlezen** *(nieuw in 0.14.0)*: een stem leest de chat aan je voor tijdens de livestream en alleen jij hoort haar. Een aparte optie laat haar ook in de stream horen. Beide staan standaard uit. Eén bericht tegelijk, met een pauze naar keuze; spam, links, commando’s, emotes en bots worden overgeslagen. Voor tien talen kun je een optionele natuurlijke stem downloaden (ongeveer 30 MB).
+
+<a id="voice"></a>
+
+## De chatstem instellen
+
+Alles staat uit tot je het aanzet, en zonder jouw toestemming wordt er niets gedownload.
+
+1. Open in BoneCast **Stream → Chat** en zoek de kaart **Chat voorlezen**.
+2. Zet **Chat hardop voorlezen** aan. De stem spreekt alleen tijdens een livestream, en alleen jij hoort haar.
+3. Kies de **Taal van de stem** en daarna de **Stem**: **Licht (robotachtig)** werkt meteen; een natuurlijke, zoals *Pim (natuurlijk)*, klinkt menselijker.
+4. Druk voor een natuurlijke stem op **Deze stem downloaden** als je niet live bent (ongeveer 30 MB). Je kunt haar op dezelfde plek verwijderen.
+5. Druk op **Stem proberen** en stel het volume, de snelheid en de pauze tussen berichten in.
+6. Zet **Stem ook in de stream laten horen** aan als je kijkers haar ook mogen horen. Dat is een aparte keuze.
+
+Getest in een echte Twitch-livestream, in het Frans, met een spel actief: het werkte perfect. De YouTube-chat is nog niet getest.
 
 ## Hoe het werkt
 

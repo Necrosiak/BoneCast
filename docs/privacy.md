@@ -4,7 +4,7 @@ title: BoneCast privacy policy
 
 # BoneCast privacy policy
 
-*Last updated: December 10, 2026*
+*Last updated: December 20, 2026*
 
 BoneCast is a free, open-source plugin that runs entirely on your own
 device. It has no servers of its own, no accounts of its own, no analytics
@@ -25,6 +25,11 @@ and uses it only to do what you ask from the plugin:
 
 To show chat over your game, BoneCast also reads the public chat of the
 channel you choose, the same way a viewer does.
+
+If you turn on the voice that reads the chat, the messages are turned into
+speech on your own device. They are not stored, written to the logs or sent to
+a speech service. If you choose a natural voice, BoneCast downloads it once
+from GitHub; after that it works without any connection.
 
 If you add the link of an alert service (such as a StreamElements or
 Streamlabs alert box), BoneCast opens that page in a hidden Steam browser view

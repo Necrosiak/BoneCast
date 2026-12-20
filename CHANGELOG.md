@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.14.0 — 2026-12-20
+
+### New
+
+- **The chat can be read aloud** ([#37](https://github.com/Necrosiak/BoneCast/issues/37)). During a live, a voice reads the Twitch or YouTube chat to you while you play, with or without the chat overlay. There are two separate options, both off by default: hear it yourself (Chat tab), and also play it in the stream (Chat tab, or Output → Sound). You choose the voice's language, volume and speed, and whether it says who is speaking.
+- **It does not spam.** One message at a time with a pause you choose, one message per person every 10 seconds, and a copied message is read once. When the chat is too fast, older messages are skipped instead of piling up. Links, commands, emotes and known bots are not read. On Twitch, a message your moderators delete is dropped, even while it is being read.
+- **Two kinds of voice.** The light one (espeak-ng) is the default: nothing to download, but it sounds robotic. If you prefer, the card downloads a natural voice for English, French (three voices), German, Spanish, Italian, Portuguese, Dutch, Polish, Russian or Chinese: about 30 MB, and you can delete it from the same place. Japanese, Korean and traditional Chinese keep the light voice.
+- **Made to stay out of the game's way.** The natural voice uses one processor core at the lowest priority and about 200 MB of memory, only during a live. It speaks about 2 seconds later. If memory is short or the processor too busy, the light voice takes over.
+- Both voices are made on your device, so nothing is sent to a speech service. If BoneCast cannot keep the voice out of your stream's sound, it stays silent unless you allowed it in the stream.
+
+### How to use it
+
+Everything is off until you turn it on, and nothing is downloaded unless you ask.
+
+1. In BoneCast, open **Stream → Chat** and find the **Chat read aloud** card.
+2. Turn on **Read the chat aloud**. The voice speaks only during a live, and only you hear it.
+3. Choose the **Voice language**, then the **Voice**: **Light (robotic)** works at once; a natural one, such as *LJ (natural)*, sounds closer to a person.
+4. For a natural voice, press **Download this voice** while you are not live (about 30 MB). You can delete it from the same place.
+5. Press **Try the voice**, then adjust the volume, the speed and the pause between messages.
+6. To let your viewers hear it too, turn on **Also play the voice in the stream**. It is a separate choice.
+
+Tested in a real Twitch live, in French, with a game running: it worked perfectly.
+
+### Fixes
+
+- **Every card has its title and icon**: streaming service, stream health, chat service and Steam menu had none ([#32](https://github.com/Necrosiak/BoneCast/issues/32)).
+
+Validation: Python and JavaScript tests, type check and build pass. On a BC-250 with Bazzite, the sound was measured without going live: the voice is absent from the sound sent to the stream when the option is off, and present at the same level when it is on. On a busy Twitch chat, 66 messages came in and 6 were read in 23 seconds. The new card was measured in twelve languages, in the quick menu and the expanded view, also at the size of a Steam Deck screen. With a game running and a chat that never stops, the natural voice took about 1.2% of the processor; the game's frame rate was not measured. In the Twitch test live (76 seconds, a game and a French natural voice), the stream held 30 frames per second, the voice took about 0.6% of the processor and 200 MB of memory, and stopped with the live. All twelve natural voices were generated without error; the French ones were chosen by ear, the others were not checked by native speakers. Not tested: the YouTube chat with the voice, SteamOS, a real Steam Deck.
+
 ## 0.13.0 — 2026-12-19
 
 ### New

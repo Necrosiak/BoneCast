@@ -51,3 +51,30 @@ bindings + the PipeWire GStreamer plugin:
 Something missing for your distro?
 [Open an issue](https://github.com/Necrosiak/BoneCast/issues) — reports from
 non-Bazzite systems are exactly what makes this page grow.
+
+## Chat read aloud (optional)
+
+The voice needs `espeak-ng` and `pacat`. Bazzite has both. If BoneCast says that
+no voice was found:
+
+| Distro | Command |
+|---|---|
+| Arch, CachyOS | `sudo pacman -S espeak-ng` |
+| Fedora | `sudo dnf install espeak-ng` |
+| Bazzite, Silverblue | `rpm-ostree install espeak-ng`, then restart |
+| openSUSE | `sudo zypper install espeak-ng` |
+| Debian, Ubuntu | `sudo apt install espeak-ng pulseaudio-utils` |
+
+### Natural voices (optional)
+
+The card can download a more natural voice for English, French, German, Spanish,
+Italian, Portuguese, Dutch, Polish, Russian and Chinese (simplified). They need a
+64-bit Intel or AMD processor and `libespeak-ng.so.1`, which comes with
+`espeak-ng`.
+
+- About 30 MB to download, 55 MB on disk, in `~/.local/share/bonecast/voices`.
+  The card has a button to delete them.
+- About 200 MB of memory during a live, one processor core at the lowest
+  priority, and nothing when you are not live.
+- The light voice reads instead if memory is short, if the processor is too busy
+  or if anything goes wrong.

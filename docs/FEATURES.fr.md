@@ -22,6 +22,22 @@ BoneCast met tout ce qu'il faut pour streamer sur **Twitch** directement dans le
 - **Coupure micro en direct** — coupe ton micro **sur le stream** d'un seul appui, sans arrêter la diffusion (et sans couper ton vocal Discord).
 - **Réglages de stream par compte** — résolution, fps, débit vidéo/audio, intervalle d'image-clé, et un **encodeur auto-détecté** (NVENC ▸ VAAPI ▸ x264 logiciel). Seuls les encodeurs qui marchent réellement sur ton matériel sont proposés.
 - **Pont audio Discord** *(si [Steamcord](https://github.com/Necrosiak/Steamcord) est installé)* : une case optionnelle mixe ta **voix Discord** dans le stream, pour que ton groupe soit entendu des spectateurs — tout en continuant à les entendre normalement.
+- **Lecture du chat** *(nouveau en 0.14.0)* : une voix te lit le chat pendant le live, et toi seul l’entends. Une option à part la fait aussi entendre dans le live. Les deux sont désactivées au départ. Un message à la fois, avec la pause de ton choix ; spam, liens, commandes, emotes et bots sont ignorés. Une voix naturelle facultative se télécharge pour dix langues (environ 30 Mo).
+
+<a id="voice"></a>
+
+## Régler la voix qui lit le chat
+
+Tout est désactivé tant que tu ne l’actives pas, et rien n’est téléchargé sans ton accord.
+
+1. Dans BoneCast, ouvre **Stream → Chat** et cherche la carte **Lecture du chat**.
+2. Active **Lire le chat à voix haute**. La voix parle seulement pendant un live, et toi seul l’entends.
+3. Choisis la **Langue de la voix**, puis la **Voix** : **Légère (robot)** marche tout de suite ; une voix naturelle, comme *Jessica (naturelle)*, est plus proche d’une vraie personne.
+4. Pour une voix naturelle, appuie sur **Télécharger cette voix** hors live (environ 30 Mo). Tu peux la supprimer au même endroit.
+5. Appuie sur **Essayer la voix**, puis règle le volume, la vitesse et la pause entre les messages.
+6. Pour que tes spectateurs l’entendent aussi, active **Faire entendre la voix dans le live**. C’est un choix à part.
+
+Testé dans un vrai live Twitch, en français, avec un jeu lancé : tout a parfaitement fonctionné. Le chat YouTube n’a pas encore été testé.
 
 ## Comment ça marche
 

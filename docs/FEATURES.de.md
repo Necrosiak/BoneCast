@@ -22,6 +22,22 @@ BoneCast bringt alles, was du zum Streamen auf **Twitch** brauchst, direkt ins *
 - **Live-Mikro-Stummschaltung** — schalte dein Mikrofon **im Stream** mit einem Tastendruck stumm, ohne die Übertragung zu stoppen (und ohne deinen Discord-Call stummzuschalten).
 - **Stream-Einstellungen pro Konto** — Auflösung, fps, Video-/Audio-Bitrate, Keyframe-Intervall und ein **automatisch erkannter Encoder** (NVENC ▸ VAAPI ▸ Software-x264). Es werden nur Encoder angeboten, die auf deiner Hardware wirklich funktionieren.
 - **Discord-Audio-Brücke** *(wenn [Steamcord](https://github.com/Necrosiak/Steamcord) installiert ist)*: Ein optionaler Schalter mischt deine **Discord-Stimme** in den Stream, sodass deine Gruppe von den Zuschauern gehört wird — während du sie weiterhin normal hörst.
+- **Chat vorlesen** *(neu in 0.14.0)*: Eine Stimme liest dir den Chat während des Livestreams vor, und nur du hörst sie. Eine eigene Option spielt sie auch im Stream ab. Beides ist standardmäßig aus. Eine Nachricht nach der anderen, mit wählbarer Pause; Spam, Links, Befehle, Emotes und Bots werden übersprungen. Für zehn Sprachen lässt sich eine natürliche Stimme laden (etwa 30 MB).
+
+<a id="voice"></a>
+
+## Die Chat-Stimme einrichten
+
+Alles ist aus, bis du es einschaltest, und ohne deine Zustimmung wird nichts geladen.
+
+1. Öffne in BoneCast **Stream → Chat** und suche die Karte **Chat vorlesen**.
+2. Schalte **Chat laut vorlesen** ein. Die Stimme spricht nur während eines Livestreams, und nur du hörst sie.
+3. Wähle die **Sprache der Stimme** und dann die **Stimme**: **Leicht (Roboter)** funktioniert sofort; eine natürliche wie *Thorsten (natürlich)* klingt menschlicher.
+4. Für eine natürliche Stimme drücke **Diese Stimme laden**, wenn du nicht live bist (etwa 30 MB). Dort kannst du sie auch löschen.
+5. Drücke **Stimme testen** und stelle Lautstärke, Tempo und Pause ein.
+6. Sollen deine Zuschauer sie auch hören, schalte **Stimme auch im Stream abspielen** ein. Das ist eine eigene Option.
+
+In einem echten Twitch-Livestream auf Französisch mit laufendem Spiel getestet: Alles hat perfekt funktioniert. Der YouTube-Chat wurde noch nicht getestet.
 
 ## Wie es funktioniert
 

@@ -17,7 +17,7 @@ Wtyczka [Decky Loader](https://github.com/SteamDeckHomebrew/decky-loader) dla St
 ## Funkcje
 
 - 🔴 **Twitch, YouTube lub dowolna usługa RTMP** (TikTok, Kick…): w Twitchu i YouTubie logowanie kodem, bez kopiowania klucza
-- 💬 **Czat nad grą**, z emotkami, subami, rajdami i Super Chatami
+- 💬 **Czat nad grą**, [który głos może Ci przeczytać](FEATURES.pl.md#voice), z emotkami, subami, rajdami i Super Chatami
 - 📷 **Kamera lub awatar PNG** reagujący na głos
 - ⏸️ **Ekran przerwy** z własnym obrazem lub filmem i wyciszanie mikrofonu na żywo
 - 🎬 **Natychmiastowe klipy Twitch i nagrywanie lokalne**, także bez transmisji

@@ -22,6 +22,22 @@ O BoneCast coloca tudo o que você precisa para transmitir na **Twitch** diretam
 - **Mudo do microfone ao vivo** — corte seu microfone **na transmissão** com um toque, sem parar a transmissão (e sem silenciar sua chamada do Discord).
 - **Configurações de transmissão por conta** — resolução, fps, taxa de bits de vídeo/áudio, intervalo de quadros-chave e um **codificador autodetectado** (NVENC ▸ VAAPI ▸ x264 por software). Só são oferecidos os codificadores que realmente funcionam no seu hardware.
 - **Ponte de áudio do Discord** *(quando o [Steamcord](https://github.com/Necrosiak/Steamcord) está instalado)*: uma opção mistura sua **voz do Discord** na transmissão, para que seu grupo seja ouvido pelos espectadores — enquanto você continua a ouvi-los normalmente.
+- **Leitura do chat** *(novo na 0.14.0)*: uma voz lê o chat para você durante a live, e só você a ouve. Uma opção separada também a toca na live. As duas vêm desativadas. Uma mensagem por vez, com a pausa que você escolher; spam, links, comandos, emotes e bots são pulados. Uma voz natural opcional pode ser baixada para dez idiomas (cerca de 30 MB).
+
+<a id="voice"></a>
+
+## Configurar a voz do chat
+
+Tudo fica desativado até você ativar, e nada é baixado sem a sua permissão.
+
+1. No BoneCast, abra **Stream → Chat** e procure o cartão **Leitura do chat**.
+2. Ative **Ler o chat em voz alta**. A voz só fala durante uma live, e só você a ouve.
+3. Escolha o **Idioma da voz** e depois a **Voz**: **Leve (robótica)** funciona na hora; uma natural, como *Faber (natural)*, soa mais humana.
+4. Para uma voz natural, pressione **Baixar esta voz** quando não estiver ao vivo (cerca de 30 MB). Você pode excluí-la no mesmo lugar.
+5. Pressione **Testar a voz** e ajuste o volume, a velocidade e a pausa entre mensagens.
+6. Para que seus espectadores também a ouçam, ative **Tocar a voz também na live**. É uma opção separada.
+
+Testado em uma live real na Twitch, em francês, com um jogo aberto: funcionou perfeitamente. O chat do YouTube ainda não foi testado.
 
 ## Como funciona
 

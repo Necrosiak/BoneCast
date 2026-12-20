@@ -22,6 +22,22 @@ BoneCast umieszcza wszystko, czego potrzebujesz do streamowania na **Twitch**, b
 - **Wyciszanie mikrofonu na żywo** — wytnij mikrofon **na streamie** jednym naciśnięciem, bez zatrzymywania transmisji (i bez wyciszania rozmowy na Discordzie).
 - **Ustawienia streamu per konto** — rozdzielczość, fps, bitrate wideo/audio, interwał klatek kluczowych oraz **automatycznie wykrywany enkoder** (NVENC ▸ VAAPI ▸ programowy x264). Proponowane są tylko enkodery, które naprawdę działają na Twoim sprzęcie.
 - **Most audio Discorda** *(gdy zainstalowany jest [Steamcord](https://github.com/Necrosiak/Steamcord))*: opcjonalny przełącznik miksuje Twój **głos z Discorda** do streamu, dzięki czemu widzowie słyszą Twoją drużynę — a Ty nadal słyszysz ją normalnie.
+- **Czytanie czatu** *(nowość w 0.14.0)*: głos czyta Ci czat podczas transmisji i słyszysz go tylko Ty. Osobna opcja odtwarza go także w transmisji. Obie są domyślnie wyłączone. Jedna wiadomość naraz, z wybraną przerwą; spam, linki, komendy, emotki i boty są pomijane. Dla dziesięciu języków można pobrać opcjonalny naturalny głos (około 30 MB).
+
+<a id="voice"></a>
+
+## Ustawianie głosu czatu
+
+Wszystko jest wyłączone, dopóki tego nie włączysz, i nic nie jest pobierane bez Twojej zgody.
+
+1. W BoneCast otwórz **Stream → Czat** i znajdź kartę **Czytanie czatu**.
+2. Włącz **Czytaj czat na głos**. Głos mówi tylko podczas transmisji i słyszysz go tylko Ty.
+3. Wybierz **Język głosu**, a potem **Głos**: **Lekki (robot)** działa od razu; naturalny, na przykład *Gosia (naturalny)*, brzmi bardziej ludzko.
+4. Aby użyć naturalnego głosu, naciśnij **Pobierz ten głos**, gdy nie nadajesz (około 30 MB). Usuniesz go w tym samym miejscu.
+5. Naciśnij **Wypróbuj głos**, a potem ustaw głośność, szybkość i przerwę między wiadomościami.
+6. Jeśli widzowie też mają go słyszeć, włącz **Odtwarzaj głos także w transmisji**. To osobna opcja.
+
+Sprawdzone w prawdziwej transmisji na Twitchu, po francusku, z uruchomioną grą: działało idealnie. Czat YouTube nie był jeszcze testowany.
 
 ## Jak to działa
 

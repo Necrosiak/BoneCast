@@ -22,6 +22,22 @@ BoneCast pone todo lo necesario para transmitir en **Twitch** directamente en el
 - **Silenciar el micro en directo** — corta tu micrófono **en la transmisión** con un toque, sin detener el directo (y sin silenciar tu llamada de Discord).
 - **Ajustes de transmisión por cuenta** — resolución, fps, tasa de bits de vídeo/audio, intervalo de fotogramas clave y un **codificador autodetectado** (NVENC ▸ VAAPI ▸ x264 por software). Solo se ofrecen los codificadores que realmente funcionan en tu hardware.
 - **Puente de audio de Discord** *(si [Steamcord](https://github.com/Necrosiak/Steamcord) está instalado)*: un interruptor opcional mezcla tu **voz de Discord** en la transmisión, para que tu grupo sea escuchado por los espectadores — mientras tú los sigues oyendo con normalidad.
+- **Lectura del chat** *(nuevo en 0.14.0)*: una voz te lee el chat durante el directo y solo tú la oyes. Otra opción la hace sonar también en el directo. Ambas están desactivadas al principio. Un mensaje a la vez, con la pausa que elijas; se saltan el spam, los enlaces, los comandos, los emotes y los bots. Se puede descargar una voz natural opcional para diez idiomas (unos 30 MB).
+
+<a id="voice"></a>
+
+## Configurar la voz del chat
+
+Todo está desactivado hasta que lo actives, y no se descarga nada sin tu permiso.
+
+1. En BoneCast, abre **Emisión → Chat** y busca la tarjeta **Lectura del chat**.
+2. Activa **Leer el chat en voz alta**. La voz solo habla durante un directo, y solo tú la oyes.
+3. Elige el **Idioma de la voz** y luego la **Voz**: **Ligera (robótica)** funciona al momento; una natural, como *Dave (natural)*, suena más humana.
+4. Para una voz natural, pulsa **Descargar esta voz** cuando no estés en directo (unos 30 MB). Puedes borrarla en el mismo sitio.
+5. Pulsa **Probar la voz** y ajusta el volumen, la velocidad y la pausa entre mensajes.
+6. Para que tus espectadores también la oigan, activa **Oír también la voz en el directo**. Es una opción aparte.
+
+Probado en un directo real de Twitch, en francés, con un juego en marcha: funcionó perfectamente. El chat de YouTube aún no se ha probado.
 
 ## Cómo funciona
 

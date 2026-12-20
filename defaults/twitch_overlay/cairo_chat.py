@@ -37,7 +37,7 @@ import cairo  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from chat_parse import UA  # noqa: E402
+from chat_parse import third_party_emotes, UA  # noqa: E402
 MAX_ENTRIES = 180
 from chat_parse import (EV_COLORS, YT_COLORS, DEFAULTS, parse_tags, twitch_event,  # noqa: E402
                         text_parts, hex_rgb, _get_json, display_scale, tr, box_rect)
@@ -218,29 +218,7 @@ class CairoChat:
             self._load_emotes(room_id)
 
     def _load_emotes(self, room_id):
-        em = {}
-
-        def add(name, url):
-            if name and url and name not in em:
-                em[name] = url
-        # 7TV en GIF : son WebP n'est pas lisible partout (pas de module WebP garanti).
-        for e in (_get_json("https://7tv.io/v3/emote-sets/global") or {}).get("emotes") or []:
-            add(e.get("name"), f"https://cdn.7tv.app/emote/{e.get('id')}/1x.gif")
-        u7 = _get_json(f"https://7tv.io/v3/users/twitch/{room_id}") or {}
-        for e in (u7.get("emote_set") or {}).get("emotes") or []:
-            add(e.get("name"), f"https://cdn.7tv.app/emote/{e.get('id')}/1x.gif")
-        for e in _get_json("https://api.betterttv.net/3/cached/emotes/global") or []:
-            add(e.get("code"), f"https://cdn.betterttv.net/emote/{e.get('id')}/1x")
-        cb = _get_json(f"https://api.betterttv.net/3/cached/users/twitch/{room_id}") or {}
-        for e in (cb.get("channelEmotes") or []) + (cb.get("sharedEmotes") or []):
-            add(e.get("code"), f"https://cdn.betterttv.net/emote/{e.get('id')}/1x")
-        for url in ("https://api.frankerfacez.com/v1/set/global",
-                    f"https://api.frankerfacez.com/v1/room/{self.channel}"):
-            for s in ((_get_json(url) or {}).get("sets") or {}).values():
-                for e in s.get("emoticons") or []:
-                    u = (e.get("urls") or {}).get("1") or (e.get("urls") or {}).get("2")
-                    if u:
-                        add(e.get("name"), u if u.startswith("http") else "https:" + u)
+        em = third_party_emotes(room_id, self.channel)
         GLib.idle_add(self._set, "emotes", em)
         GLib.idle_add(self.sys, self.t("emotes", n=len(em)))
 

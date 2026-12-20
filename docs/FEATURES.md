@@ -27,7 +27,23 @@ BoneCast puts everything you need to stream to **Twitch** right in the Steam **Q
 - **Live mic mute** — cut your microphone **on the stream** with one tap, without stopping the broadcast (and without muting your Discord call).
 - **Stream settings per account** — resolution, fps, video/audio bitrate, keyframe interval, and an **auto-detected encoder** (NVENC ▸ VAAPI ▸ software x264). Only encoders that actually work on your hardware are offered.
 - **Discord audio bridge** *(when [Steamcord](https://github.com/Necrosiak/Steamcord) is installed)*: an optional toggle mixes your **Discord voice** into the stream, so your party is heard by viewers — while you still hear them normally.
+- **Chat read aloud** *(new in 0.14.0)*: a voice reads the chat to you during a live, and only you hear it. A separate option also plays it in the stream. Both are off by default. One message at a time, with a pause you choose; spam, links, commands, emotes and bots are skipped. An optional natural voice can be downloaded for ten languages (about 30 MB).
 - **Clickable update notices** — open an update notice from Steam's notification center to see details in a controller-friendly dialog; failed updates link to the matching release.
+
+<a id="voice"></a>
+
+## Set up the chat voice
+
+Everything is off until you turn it on, and nothing is downloaded unless you ask.
+
+1. In BoneCast, open **Stream → Chat** and find the **Chat read aloud** card.
+2. Turn on **Read the chat aloud**. The voice speaks only during a live, and only you hear it.
+3. Choose the **Voice language**, then the **Voice**: **Light (robotic)** works at once; a natural one, such as *LJ (natural)*, sounds closer to a person.
+4. For a natural voice, press **Download this voice** while you are not live (about 30 MB). You can delete it from the same place.
+5. Press **Try the voice**, then adjust the volume, the speed and the pause between messages.
+6. To let your viewers hear it too, turn on **Also play the voice in the stream**. It is a separate choice.
+
+Tested in a real Twitch live, in French, with a game running: it worked perfectly. The YouTube chat has not been tested yet.
 
 ## How it works
 

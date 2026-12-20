@@ -73,6 +73,20 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(wanted, g.pairs("game.exe", GAME) | g.pairs("vesktop-audio", DISC))
         self.assertEqual(have, set())
 
+    def test_the_chat_voice_joins_the_live_only_when_asked(self):
+        g = Graph()
+        g.stream("game.exe")
+        g.stream("pacat", **{"media.name": "bonecast_tts"})
+        args = (g.objs, GAME, DISC)
+        self.assertEqual(audio_split.plan(*args)[0], g.pairs("game.exe", GAME))
+        self.assertEqual(audio_split.plan(*args, REAL, True, True)[0],
+                         g.pairs("game.exe", GAME) | g.pairs("pacat", GAME))
+
+    def test_without_steamcord_discord_stays_with_the_game(self):
+        g = Graph()
+        g.stream("vesktop-audio", **{"application.name": "vesktop"})
+        self.assertEqual(audio_split.plan(g.objs, GAME, DISC, "", False)[0], g.pairs("vesktop-audio", GAME))
+
     def test_links_already_there_are_reported(self):
         g = Graph()
         g.stream("game.exe")

@@ -17,7 +17,7 @@ A [Decky Loader](https://github.com/SteamDeckHomebrew/decky-loader) plugin for S
 ## Features
 
 - 🔴 **Twitch, YouTube or any RTMP service** (TikTok, Kick…): for Twitch and YouTube, log in with a code, no stream key to copy
-- 💬 **Chat over the game**, with emotes, subs, raids and Super Chats
+- 💬 **Chat over the game**, [which a voice can read to you](docs/FEATURES.md#voice), with emotes, subs, raids and Super Chats
 - 📷 **Webcam, or a PNG avatar** that follows your voice
 - ⏸️ **Pause screen** with your own image or video, and live mic mute
 - 🎬 **Instant Twitch clips and local recording**, even without streaming

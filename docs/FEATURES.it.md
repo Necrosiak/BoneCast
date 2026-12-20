@@ -22,6 +22,22 @@ BoneCast mette tutto il necessario per trasmettere su **Twitch** direttamente ne
 - **Muto del microfono in diretta** — taglia il microfono **sulla trasmissione** con un tocco, senza fermare la diretta (e senza silenziare la tua chiamata Discord).
 - **Impostazioni di trasmissione per account** — risoluzione, fps, bitrate video/audio, intervallo dei keyframe e un **encoder rilevato automaticamente** (NVENC ▸ VAAPI ▸ x264 software). Vengono proposti solo gli encoder che funzionano davvero sul tuo hardware.
 - **Ponte audio Discord** *(se [Steamcord](https://github.com/Necrosiak/Steamcord) è installato)*: un interruttore opzionale mixa la tua **voce Discord** nella trasmissione, così il tuo gruppo viene sentito dagli spettatori — mentre tu continui a sentirli normalmente.
+- **Lettura della chat** *(novità della 0.14.0)*: una voce ti legge la chat durante la diretta e la senti solo tu. Un’opzione a parte la fa sentire anche nella diretta. Entrambe sono disattivate all’inizio. Un messaggio alla volta, con la pausa che scegli; spam, link, comandi, emote e bot vengono saltati. Per dieci lingue si può scaricare una voce naturale facoltativa (circa 30 MB).
+
+<a id="voice"></a>
+
+## Configurare la voce della chat
+
+Tutto è disattivato finché non lo attivi, e nulla viene scaricato senza il tuo consenso.
+
+1. In BoneCast, apri **Stream → Chat** e cerca la scheda **Lettura della chat**.
+2. Attiva **Leggi la chat ad alta voce**. La voce parla solo durante una diretta, e la senti solo tu.
+3. Scegli la **Lingua della voce**, poi la **Voce**: **Leggera (robotica)** funziona subito; una naturale, come *Paola (naturale)*, suona più umana.
+4. Per una voce naturale, premi **Scarica questa voce** quando non sei in diretta (circa 30 MB). Puoi eliminarla nello stesso punto.
+5. Premi **Prova la voce**, poi regola il volume, la velocità e la pausa tra i messaggi.
+6. Per farla sentire anche agli spettatori, attiva **Fai sentire la voce anche nella diretta**. È una scelta separata.
+
+Provato in una vera diretta Twitch, in francese, con un gioco avviato: ha funzionato perfettamente. La chat di YouTube non è ancora stata provata.
 
 ## Come funziona
 
