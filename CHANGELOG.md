@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.15.0 — 2026-12-22
+
+### New
+
+- **Camera zoom.** A new "Camera zoom" setting on the Camera card (No zoom, 1.25×, 1.5×, 2×) crops the center of your webcam image, so your face looks bigger when you sit far from the TV or your camera films wide. The camera box keeps its size on the stream. It is off by default, and you can change it during a live: the camera reopens in about a second and its last image stays on screen meanwhile. A zoomed camera is read a bit larger to stay sharp, up to 720p to keep the CPU load low. The higher the zoom, the softer the image ([#38](https://github.com/Necrosiak/BoneCast/issues/38)).
+
+Validation: Python and JavaScript tests pass, with new tests for the zoom, the setting and the live change; the build passes. On a BC-250, the new camera reader was fed a 1280x720 test pattern through a virtual camera: 2× showed the center of the pattern, 1× the whole pattern, at the same output size, and switching from 2× to 1× during the capture kept 30 frames per second with no gap. Not tested: a real webcam, a real live, the camera preview in the menu.
+
 ## 0.14.0 — 2026-12-20
 
 ### New

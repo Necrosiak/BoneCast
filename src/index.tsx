@@ -1570,7 +1570,7 @@ function StreamSettings({ platform }: { platform: StreamPlatform }) {
 // Webcam : un seul réglage pour Twitch, YouTube et RTMP (BoneCast #3).
 function WebcamSection() {
   const [cam, setCam] = useState<{ found: boolean; name: string } | null>(null);
-  const [w, setW] = useState<any>({ on: false, pos: "br", size: 25, preview: true, opacity: 0.8,
+  const [w, setW] = useState<any>({ on: false, pos: "br", size: 25, zoom: 100, preview: true, opacity: 0.8,
     full: false, full_start: false, full_buttons: [] });
   useEffect(() => {
     call<[], any>("get_webcam").then((c: any) => {
@@ -1628,6 +1628,15 @@ function WebcamSection() {
                 { data: 25, label: t("webcam_l") }, { data: 33, label: t("webcam_xl") },
               ]} onChange={(e: any) => push({ size: e.data })} />
           </PanelSectionRow>
+          {/* #38 : zoom de la caméra, recadré au centre ; le cadre garde sa taille. */}
+          {!avatar && <PanelSectionRow>
+            <DropdownItem label={t("webcam_zoom")} description={t("webcam_zoom_desc")}
+              selectedOption={w.zoom ?? 100}
+              rgOptions={[
+                { data: 100, label: t("webcam_zoom_off") }, { data: 125, label: "1.25×" },
+                { data: 150, label: "1.5×" }, { data: 200, label: "2×" },
+              ]} onChange={(e: any) => push({ zoom: e.data })} />
+          </PanelSectionRow>}
           <PanelSectionRow>
             <ToggleField label={t(avatar ? "avatar_preview" : "webcam_preview")} checked={!!w.preview}
               description={t("webcam_preview_desc")}

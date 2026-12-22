@@ -14,6 +14,11 @@ est répétée pour que le live n'attende jamais.
 
 État, une ligne sur stderr : @ready, @lost, @back <nom>. Le plugin masque la
 webcam tant qu'elle manque.
+
+Zoom (#38) : le centre de l'image de la caméra est recadré avant d'être mis à
+la taille de l'incrustation, qui ne change donc pas. Pendant le live, SIGUSR1
+relit le zoom dans --zoom-file et rouvre la caméra ; la dernière image reste à
+l'antenne pendant ce temps.
 """
 import argparse
 import ctypes
@@ -31,6 +36,23 @@ STALL_S = 5.0                 # caméra branchée mais muette : on la rouvre
 RETRY_S = 2.0
 REPEAT_S = 1.5 / FPS          # sans nouvelle image, on répète la dernière
 READY_S = 3.0                 # au-delà, le live démarre sans attendre la caméra
+ZOOMS = (100, 125, 150, 200)  # en % ; 100 = image entière
+
+
+def clean_zoom(z):
+    try:
+        z = int(z)
+    except (TypeError, ValueError):
+        return 100
+    return z if z in ZOOMS else 100
+
+
+def read_zoom(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return clean_zoom(f.read().strip())
+    except (OSError, TypeError):
+        return 100
 
 
 def find_webcam(prefer="", base="/sys/class/video4linux"):
@@ -106,7 +128,15 @@ def probe(dev, want_w):
     return webcam_mode(r.stderr.decode(errors="replace"), want_w)
 
 
-def capture_args(dev, fmt, size, out):
+def zoom_filter(zoom):
+    """Recadrage centré, aux proportions de la caméra, en tailles paires."""
+    zoom = clean_zoom(zoom)
+    if zoom == 100:
+        return ""
+    return f"crop=trunc(iw*100/{zoom}/2)*2:trunc(ih*100/{zoom}/2)*2,"
+
+
+def capture_args(dev, fmt, size, out, zoom=100):
     """#29 : sans cadence demandée, la caméra garde celle de son pilote, parfois
     3 à 8 images/s. Une cadence qu'elle ne sait pas tenir n'est pas une erreur :
     le pilote prend la plus proche. Une autre caméra, d'un autre format, est
@@ -115,7 +145,7 @@ def capture_args(dev, fmt, size, out):
     return ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin",
             "-f", "v4l2", "-input_format", fmt, "-video_size", f"{size[0]}x{size[1]}",
             "-framerate", str(FPS), "-i", dev, "-an", "-vf",
-            f"scale={w}:{h}:force_original_aspect_ratio=decrease:force_divisible_by=2:out_range=tv,"
+            f"{zoom_filter(zoom)}scale={w}:{h}:force_original_aspect_ratio=decrease:force_divisible_by=2:out_range=tv,"
             f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,format=yuyv422",
             "-fps_mode", "passthrough", "-f", "rawvideo", "pipe:1"]
 
@@ -128,8 +158,10 @@ def _die_with_parent():
 
 
 class Relay:
-    def __init__(self, out, cam, mode, say):
+    def __init__(self, out, cam, mode, say, zoom=100, zoom_file=None):
         self.out, self.cam, self.mode, self.say = out, cam, mode, say
+        self.zoom, self.zoom_file = clean_zoom(zoom), zoom_file
+        self.reopen = False
         self.size = out[0] * out[1] * 2
         self.frame = b"\x10\x80" * (self.size // 2)     # noir
         self.ready = threading.Event()
@@ -145,7 +177,7 @@ class Relay:
     def capture(self):
         """Lit la caméra jusqu'à ce qu'elle décroche. Nombre d'images lues."""
         self.proc = p = subprocess.Popen(
-            capture_args(self.cam["dev"], *self.mode, self.out), stdin=subprocess.DEVNULL,
+            capture_args(self.cam["dev"], *self.mode, self.out, self.zoom), stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE, bufsize=0, preexec_fn=_die_with_parent)
         n, buf = 0, bytearray(self.size)
         try:
@@ -163,7 +195,9 @@ class Relay:
                 self.fresh.set()
                 n += 1
                 if n == 1:
-                    if self.lost:
+                    if self.reopen:
+                        self.reopen = False
+                    elif self.lost:
                         self.lost = False
                         self.say(f"@back {self.cam['name']} ({self.cam['dev']})")
                     elif not self.ready.is_set():
@@ -181,6 +215,8 @@ class Relay:
                     self.capture()
                 except Exception as e:
                     self.say(f"lecture impossible : {e!r}")
+                if self.reopen:
+                    continue                            # nouveau zoom : même caméra, tout de suite
                 self.set_lost()
             time.sleep(RETRY_S)
             self.cam = find_webcam(self.name)
@@ -202,6 +238,17 @@ class Relay:
             pass                                        # live terminé : tuyau fermé
         self.stop()
 
+    def rezoom(self, *_):
+        """SIGUSR1 : nouveau zoom lu dans le fichier, la caméra est rouverte."""
+        z = read_zoom(self.zoom_file) if self.zoom_file else self.zoom
+        if z == self.zoom:
+            return
+        self.zoom = z
+        p = self.proc
+        if p is not None and p.poll() is None and not self.lost:
+            self.reopen = True
+            p.kill()
+
     def stop(self, *_):
         p = self.proc
         if p is not None and p.poll() is None:
@@ -216,6 +263,8 @@ def main():
     ap.add_argument("--format", required=True)
     ap.add_argument("--camera-size", required=True)
     ap.add_argument("--size", required=True)
+    ap.add_argument("--zoom", default="100")
+    ap.add_argument("--zoom-file", default=None)
     a = ap.parse_args()
     cam_size, out = (tuple(int(v) for v in s.split("x")) for s in (a.camera_size, a.size))
     # Les images partent sur un fd à part : un message égaré ne s'y mêle jamais.
@@ -223,8 +272,10 @@ def main():
     os.dup2(2, 1)
     os.set_inheritable(fd, False)
     relay = Relay(out, {"dev": a.dev, "name": a.name}, (a.format, cam_size),
-                  lambda m: print(m, file=sys.stderr, flush=True))
+                  lambda m: print(m, file=sys.stderr, flush=True),
+                  zoom=a.zoom, zoom_file=a.zoom_file)
     signal.signal(signal.SIGTERM, relay.stop)
+    signal.signal(signal.SIGUSR1, relay.rezoom)
     relay.run(fd)
 
 

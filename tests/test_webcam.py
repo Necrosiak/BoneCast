@@ -180,6 +180,129 @@ class WebcamRelayTests(unittest.TestCase):
         self.assertLess(worst, 0.3)                      # the live never waits
 
 
+class WebcamZoomTests(unittest.TestCase):
+    """#38: the camera can be zoomed in; its box on the stream keeps its size."""
+
+    def test_no_zoom_by_default(self):
+        args = relay.capture_args("/dev/video9", "mjpeg", (1280, 720), (480, 270))
+        vf = args[args.index("-vf") + 1]
+        self.assertTrue(vf.startswith("scale=480:270"), vf)
+        self.assertEqual(Plugin._WEBCAM_DEFAULTS["zoom"], 100)
+
+    def test_zoom_crops_the_center_before_scaling(self):
+        args = relay.capture_args("/dev/video9", "mjpeg", (1280, 720), (480, 270), 200)
+        vf = args[args.index("-vf") + 1]
+        self.assertTrue(vf.startswith("crop=trunc(iw*100/200/2)*2:trunc(ih*100/200/2)*2,scale=480:270"), vf)
+        self.assertIn("pad=480:270", vf)                # output size unchanged
+
+    def test_bad_zoom_values_fall_back_to_none(self):
+        for bad in (0, 300, "abc", None, 99):
+            self.assertEqual(relay.clean_zoom(bad), 100)
+        self.assertEqual(relay.zoom_filter(150)[:5], "crop=")
+        self.assertEqual(Plugin._webcam_cfg({"webcam": {"zoom": 999}})["zoom"], 100)
+        self.assertEqual(Plugin._webcam_cfg({"webcam": {"zoom": 150}})["zoom"], 150)
+
+    def test_relay_gets_the_zoom(self):
+        argv = Plugin._cam_relay_argv({"dev": "/dev/video0", "name": "Cam"}, ("mjpeg", (1280, 720)),
+                                      (480, 270), 125)
+        self.assertEqual(argv[argv.index("--zoom") + 1], "125")
+        self.assertIn("--zoom-file", argv)
+
+    def test_zoom_file_is_read_safely(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "zoom"
+            self.assertEqual(relay.read_zoom(str(f)), 100)        # missing
+            f.write_text("150")
+            self.assertEqual(relay.read_zoom(str(f)), 150)
+            f.write_text("rm -rf")
+            self.assertEqual(relay.read_zoom(str(f)), 100)
+
+    def test_changing_zoom_live_reopens_without_hiding_the_camera(self):
+        import tempfile
+        said = []
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "zoom"
+            f.write_text("200")
+            r = relay.Relay((4, 2), {"dev": "/dev/video0", "name": "Cam"}, ("mjpeg", (4, 2)),
+                            said.append, zoom=100, zoom_file=str(f))
+
+            class P:
+                killed = False
+                def poll(self): return None
+                def kill(self): P.killed = True
+            r.proc = P()
+            r.rezoom()
+            self.assertEqual(r.zoom, 200)
+            self.assertTrue(r.reopen and P.killed)
+            P.killed = False
+            r.rezoom()                                   # same zoom: nothing to do
+            self.assertFalse(P.killed)
+        self.assertEqual(said, [])
+
+    @unittest.skipUnless(sys.platform == "linux", "select on pipes")
+    def test_reopen_does_not_say_lost(self):
+        import os, threading, time
+        child = "import sys,time\nfor _ in range(%d): sys.stdout.buffer.write(b'A'*16); sys.stdout.flush(); time.sleep(.02)"
+        runs = iter((200, 200))
+        said, zooms = [], []
+
+        def args(dev, fmt, size, out, zoom):
+            zooms.append(zoom)
+            return [sys.executable, "-c", child % next(runs, 5)]
+        with patch.object(relay, "capture_args", side_effect=args), \
+                patch.object(relay, "find_webcam", return_value={"dev": "/dev/video0", "name": "Cam"}), \
+                patch.object(relay, "probe", return_value=("mjpeg", (4, 2))), \
+                patch.object(relay, "RETRY_S", 0.2), \
+                patch.object(relay.Relay, "stop", lambda *a: None):
+            r = relay.Relay((4, 2), {"dev": "/dev/video0", "name": "Cam"}, ("mjpeg", (4, 2)), said.append)
+            rfd, wfd = os.pipe()
+            t = threading.Thread(target=r.run, args=(wfd,), daemon=True)
+            t.start()
+            end = time.monotonic() + 5
+            while r.proc is None and time.monotonic() < end:
+                time.sleep(.01)
+            time.sleep(.2)
+            r.reopen = True
+            r.zoom = 150
+            r.proc.kill()
+            while len(zooms) < 2 and time.monotonic() < end:
+                os.read(rfd, 16)
+            for _ in range(20):                          # frames of the new zoom
+                os.read(rfd, 16)
+            lost_after_reopen = "@lost" in said
+            os.close(rfd)
+            t.join(2)
+            os.close(wfd)
+        self.assertEqual(zooms[:2], [100, 150])
+        self.assertEqual(said[0], "@ready")
+        self.assertFalse(lost_after_reopen, said)
+
+
+class WebcamRezoomTests(unittest.TestCase):
+    def test_live_zoom_reaches_the_relay(self):
+        import tempfile, signal as sig
+        sent = []
+
+        class P:
+            returncode = None
+            def send_signal(self, s): sent.append(s)
+        with tempfile.TemporaryDirectory() as d, \
+                patch.object(Plugin, "_cam_preview_dir", return_value=d):
+            Plugin._cam_relay, Plugin._avatar_pct = P(), None
+            try:
+                self.assertTrue(Plugin._cam_rezoom(150))
+                self.assertEqual((Path(d) / "zoom").read_text(), "150")
+                self.assertEqual(sent, [sig.SIGUSR1])
+                Plugin._avatar_pct = 25                   # avatar: nothing to zoom
+                self.assertFalse(Plugin._cam_rezoom(200))
+                Plugin._cam_relay, Plugin._avatar_pct = None, None
+                self.assertFalse(Plugin._cam_rezoom(200))  # no live
+            finally:
+                Plugin._cam_relay = Plugin._avatar_pct = None
+        self.assertEqual(sent, [sig.SIGUSR1])
+
+
 class WebcamLostTests(unittest.IsolatedAsyncioTestCase):
     async def test_a_lost_camera_stays_hidden(self):
         class P:  returncode = None

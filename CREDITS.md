@@ -14,6 +14,7 @@ BoneCast is shaped by the people who report problems, test fixes and suggest ide
 ## [@numeraltrace](https://github.com/numeraltrace)
 
 - The webcam request ([#3](https://github.com/Necrosiak/BoneCast/issues/3), v0.7.0) and the webcam stutter tests ([#17](https://github.com/Necrosiak/BoneCast/issues/17), v0.8.10)
+- The camera zoom ([#38](https://github.com/Necrosiak/BoneCast/issues/38), v0.15.0)
 - The live bar over the game ([#7](https://github.com/Necrosiak/BoneCast/issues/7), v0.12.0)
 - The layout of the new menu (v0.9.10) and the chat overlay during any live ([#32](https://github.com/Necrosiak/BoneCast/issues/32), v0.9.9)
 - The slider report (v0.9.11; [#23](https://github.com/Necrosiak/BoneCast/issues/23), [#32](https://github.com/Necrosiak/BoneCast/issues/32), v0.10.0)

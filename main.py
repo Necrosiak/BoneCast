@@ -246,7 +246,9 @@ class Plugin:
                         "full": False, "full_start": False, "full_buttons": [],
                         # #18 : avatar PNG à la place de la caméra, et niveau du
                         # micro (dBFS) à partir duquel il parle
-                        "source": "camera", "avatar_db": -38}
+                        "source": "camera", "avatar_db": -38,
+                        # #38 : zoom de la caméra en %, recadré au centre
+                        "zoom": 100}
     _AVATAR_SLOTS = ("idle", "talk", "idle_blink", "talk_blink")
     _AVATAR_DB = (-60, -15)
     _AVATAR_MAX_BYTES = 20 * 1024 * 1024
@@ -2527,11 +2529,37 @@ class Plugin:
         except Exception:
             logger.warning("[webcam] pas d'image au démarrage")
 
-    @staticmethod
-    def _cam_relay_argv(cam, mode, out):
+    @classmethod
+    def _cam_relay_argv(cls, cam, mode, out, zoom=100):
         return [str(_load_overlay_module("cam_relay").__file__),
                 "--dev", cam["dev"], "--name", cam["name"], "--format", mode[0],
-                "--camera-size", f"{mode[1][0]}x{mode[1][1]}", "--size", f"{out[0]}x{out[1]}"]
+                "--camera-size", f"{mode[1][0]}x{mode[1][1]}", "--size", f"{out[0]}x{out[1]}",
+                "--zoom", str(zoom), "--zoom-file", cls._cam_zoom_path()]
+
+    @classmethod
+    def _cam_zoom_path(cls):
+        return os.path.join(cls._cam_preview_dir(), "zoom")
+
+    @classmethod
+    def _cam_rezoom(cls, zoom):
+        """#38 : nouveau zoom pendant le live. Le relais le lit dans un fichier
+        et rouvre la caméra ; l'image envoyée garde sa taille."""
+        p = cls._cam_relay
+        if p is None or p.returncode is not None or cls._avatar_pct is not None:
+            return False
+        path = cls._cam_zoom_path()
+        try:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path + ".tmp", "w", encoding="utf-8") as f:
+                f.write(str(zoom))
+            os.replace(path + ".tmp", path)
+            import signal as _sig
+            p.send_signal(_sig.SIGUSR1)
+        except (OSError, ProcessLookupError) as e:
+            logger.warning(f"[webcam] zoom : {e!r}")
+            return False
+        logger.info(f"[webcam] zoom {zoom} %")
+        return True
 
     # ── Avatar PNG à la place de la webcam (BoneCast #18) ───────────────────
     # 2 à 4 images (repos / parle, et les mêmes yeux fermés) copiées chez
@@ -2961,6 +2989,7 @@ class Plugin:
             w["pos"] = "br"
         if w["size"] not in cls._WEBCAM_SIZES:
             w["size"] = 25
+        w["zoom"] = _load_overlay_module("cam_relay").clean_zoom(w["zoom"])
         w["opacity"] = cls._clamp_opacity(w["opacity"])
         for k in ("on", "preview", "full", "full_start"):
             w[k] = bool(w[k])
@@ -2998,7 +3027,7 @@ class Plugin:
         elle le sera au prochain."""
         cfg = cls._load_cfg()
         w = cls._webcam_cfg(cfg)
-        was_on = w["on"]
+        was_on, was_zoom = w["on"], w["zoom"]
         if isinstance(settings, dict):
             raw = settings.get("full_buttons")
             if raw is not None:
@@ -3016,6 +3045,8 @@ class Plugin:
         live = False
         if cls._cam_zmq_port and w["on"] != was_on and not cls._brb_on:
             live = await cls._webcam_show(cls._webcam_visible(w))
+        if w["zoom"] != was_zoom:
+            live = cls._cam_rezoom(w["zoom"]) or live
         await cls._apply_cam_preview(w)
         cls._write_avatar_state(w)               # sensibilité appliquée tout de suite
         cls._pad_refresh()
@@ -3292,7 +3323,10 @@ class Plugin:
             cam = cls._find_webcam()
             # #24 : le plein écran demande une caméra lue en 720p ; sans lui, on
             # garde la petite image, plus légère.
-            want_w = min(1280, cap_w) if wc["full"] else cap_w * size // 100
+            # #38 : une caméra zoomée est lue plus grande pour rester nette
+            # (720p au plus : le décodage d'une plus grande coûte du processeur).
+            want_w = min(1280, cap_w) if wc["full"] \
+                else min(1280, cap_w * size // 100 * wc["zoom"] // 100)
             cam_mode = await cls._webcam_probe(cam["dev"], want_w) if cam else None
             if cam_mode:
                 cam_size = (cls._webcam_out_size(cam_mode, min(1280, cam_mode[1][0]), 100)
@@ -3500,7 +3534,7 @@ class Plugin:
                     cls._mic_muted = not mic_on
                     cls._write_avatar_state(wc)
                 await cls._start_cam_relay(
-                    cam_wfd, av_argv or cls._cam_relay_argv(cam, cam_mode, cam_size))
+                    cam_wfd, av_argv or cls._cam_relay_argv(cam, cam_mode, cam_size, wc["zoom"]))
                 os.close(cam_wfd); cam_wfd = None
             cls._stream_proc = await create_subprocess_exec(
                 *args, stdin=rfd, stdout=PIPE, stderr=PIPE, env=stream_env,
