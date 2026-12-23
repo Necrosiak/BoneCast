@@ -1,11 +1,12 @@
 """Live bar over the game (BoneCast #7)."""
+import ast
 import asyncio
 import json
 import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_webcam import Plugin, module  # noqa: E402
@@ -117,6 +118,35 @@ class WindowTests(unittest.IsolatedAsyncioTestCase):
                 stop.assert_awaited_once()
         finally:
             Plugin._overlay_proc = None
+
+
+class LightChatTests(unittest.TestCase):
+    """The chat without WebKit must let GTK go on to the pill, drawn after it."""
+
+    def on_draw(self, chat):
+        # GTK is not installed on the test machine: only this method is loaded.
+        src = (Path(bar.__file__).parent / "cairo_chat.py").read_text(encoding="utf-8")
+        fn = next(n for n in ast.walk(ast.parse(src))
+                  if isinstance(n, ast.FunctionDef) and n.name == "on_draw")
+        space = {}
+        exec(compile(ast.Module(body=[fn], type_ignores=[]), "cairo_chat", "exec"), space)
+        cr = Mock()
+        cr.attach_mock(chat._draw_chat, "chat")
+        return cr, lambda: space["on_draw"](chat, None, cr)
+
+    def test_the_pill_is_drawn_after_the_chat(self):
+        cr, draw = self.on_draw(Mock())
+        self.assertIs(draw(), False)                    # True would stop the drawing
+        # The chat's scale and clip don't reach the pill.
+        self.assertEqual([c[0] for c in cr.mock_calls], ["save", "chat", "restore"])
+
+    def test_a_drawing_error_still_restores_the_context(self):
+        chat = Mock()
+        chat._draw_chat.side_effect = ValueError
+        cr, draw = self.on_draw(chat)
+        with self.assertRaises(ValueError):
+            draw()
+        cr.restore.assert_called_once()
 
 
 if __name__ == "__main__":

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.15.1 — 2026-12-23
+
+### Fixes
+
+- **The live bar and the chat overlay show together again.** On systems without WebKit, BoneCast uses a lighter chat overlay, and that one prevented the live bar from being drawn. Both now show at the same time ([#7](https://github.com/Necrosiak/BoneCast/issues/7)).
+
+Validation: Python and JavaScript tests pass, with new tests for this case. The lighter chat was drawn with the live bar on a virtual screen, in 1280x800 and in 4K: the bar was missing before the fix and shows after it. Not tested: SteamOS, a real live with this version.
+
 ## 0.15.0 — 2026-12-22
 
 ### New

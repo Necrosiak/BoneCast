@@ -379,6 +379,17 @@ class CairoChat:
         cr.close_path()
 
     def on_draw(self, _w, cr):
+        """#7 : renvoyer True arrêterait le signal « draw » de GTK, et la barre
+        de live, dessinée après le chat, n'apparaîtrait jamais. L'échelle et la
+        découpe du chat sont annulées pour ne pas la déformer."""
+        cr.save()
+        try:
+            self._draw_chat(cr)
+        finally:
+            cr.restore()
+        return False
+
+    def _draw_chat(self, cr):
         cr.set_operator(cairo.OPERATOR_SOURCE)
         cr.set_source_rgba(0, 0, 0, 0)
         cr.paint()
@@ -438,7 +449,6 @@ class CairoChat:
                 y -= sum(h for h, _ in lines) + 3
                 self._draw_lines(cr, lines, lx, y, 0.55 if entry["kind"] == "sys" else 1.0)
         cr.restore()
-        return True
 
     def _draw_lines(self, cr, lines, x0, y, alpha):
         outline = max(0, min(4, int(self.cfg.get("outline") or 0)))
