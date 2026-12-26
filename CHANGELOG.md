@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.16.0 — 2026-12-26
+
+### New
+
+- **Webcam preview, chat and live bar at the same time.** Game Mode shows a single overlay window at a time, so opening the chat hid your webcam preview. The chat window now draws the preview itself, in the same corner, size and opacity. When the chat closes, the preview goes back to its own window. If the chat and the preview are in the same corner, the preview is drawn over the chat: move one of them ([#7](https://github.com/Necrosiak/BoneCast/issues/7)).
+- **Stronger camera zoom.** "Camera zoom" also offers 2.5× and 3×. The image gets softer at these levels ([#38](https://github.com/Necrosiak/BoneCast/issues/38)).
+
+Validation: Python and JavaScript tests pass, with new tests for both; the build passes. On a BC-250, the chat (with and without WebKit), a moving test picture as the webcam and the live bar were drawn together on virtual screens, in 1280x800 and in 4K. The preview adds about 2 to 5% of one processor core to the chat window; its own window uses about 2.5%. The new zoom levels were checked on a test pattern. Not tested: a real webcam, a real live, a real game underneath, SteamOS.
+
 ## 0.15.1 — 2026-12-23
 
 ### Fixes
