@@ -195,8 +195,14 @@ class WebcamZoomTests(unittest.TestCase):
         self.assertTrue(vf.startswith("crop=trunc(iw*100/200/2)*2:trunc(ih*100/200/2)*2,scale=480:270"), vf)
         self.assertIn("pad=480:270", vf)                # output size unchanged
 
+    def test_strong_zooms(self):
+        for z in (250, 300):
+            self.assertEqual(relay.clean_zoom(z), z)
+            self.assertTrue(relay.zoom_filter(z).startswith(f"crop=trunc(iw*100/{z}/2)*2:"))
+            self.assertEqual(Plugin._webcam_cfg({"webcam": {"zoom": z}})["zoom"], z)
+
     def test_bad_zoom_values_fall_back_to_none(self):
-        for bad in (0, 300, "abc", None, 99):
+        for bad in (0, 400, "abc", None, 99):
             self.assertEqual(relay.clean_zoom(bad), 100)
         self.assertEqual(relay.zoom_filter(150)[:5], "crop=")
         self.assertEqual(Plugin._webcam_cfg({"webcam": {"zoom": 999}})["zoom"], 100)

@@ -534,6 +534,11 @@ class CairoChat:
         self.area = Gtk.DrawingArea()
         self.area.connect("draw", self.on_draw)
         try:
+            import cam_view                      # #7 : aperçu de la webcam
+            cam_view.attach(self.area)
+        except Exception as e:
+            print("[campv]", repr(e), flush=True)
+        try:
             import live_bar                      # #7 : pastille « en direct »
             live_bar.attach(self.area)
         except Exception as e:

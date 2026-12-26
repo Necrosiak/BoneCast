@@ -181,6 +181,11 @@ def main():
     win.add(wv)
     try:
         sys.path.insert(0, HERE)
+        import cam_view                          # #7 : aperçu de la webcam
+        cam_view.attach(wv)
+    except Exception as e:
+        print("[campv]", repr(e), flush=True)
+    try:
         import live_bar                          # #7 : pastille « en direct »
         live_bar.attach(wv)
     except Exception as e:

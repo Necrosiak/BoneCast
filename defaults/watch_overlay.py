@@ -32,12 +32,13 @@ import cairo  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import twitch_hls  # noqa: E402
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "twitch_overlay"))
+from cam_view import CamView  # noqa: E402
 
 
 def attach_live_bar(widget):
     """BoneCast #7 : pastille « en direct », peinte par la fenêtre ouverte."""
     try:
-        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "twitch_overlay"))
         import live_bar
         live_bar.attach(widget)
     except Exception as e:
@@ -729,101 +730,22 @@ class WatchOverlay:
 
 
 # ── Aperçu de la webcam pour le streamer (BoneCast #3) ─────────────────────
-# La caméra n'accepte qu'un lecteur : le ffmpeg du live la garde et écrit une
-# petite copie de chaque image (BGRA, ~15 i/s) dans un fichier, de façon
-# atomique. Cet aperçu ne lit que ce fichier : s'il plante ou rame, le live
-# n'est jamais bloqué. Corner, taille et opacité relus à chaud (state.json).
-# Logé ici plutôt que dans un nouveau fichier : la mise à jour intégrée ne
+# La lecture et le dessin sont dans twitch_overlay/cam_view.py, partagés avec la
+# fenêtre du chat (#7). Ici : la fenêtre propre à l'aperçu, quand il est seul.
+# Logée ici plutôt que dans un nouveau fichier : la mise à jour intégrée ne
 # peut pas créer de fichier à la racine d'un plugin installé par Decky (root).
-class CamPreview:
+class CamPreview(CamView):
     def __init__(self, state_dir):
-        self.dir = state_dir
-        self.state = {}
-        self.state_mtime = 0
-        self.frame_mtime = 0
-        self.surf = None
+        super().__init__(state_dir)
         self.area = None
-        self.sw = self.sh = 0
-        self.frames = 0
         self.last_log = 0.0
-
-    def read_state(self):
-        p = os.path.join(self.dir, "state.json")
-        try:
-            m = os.stat(p).st_mtime_ns
-            if m == self.state_mtime:
-                return
-            with open(p) as f:
-                self.state = json.load(f)
-            self.state_mtime = m
-            if self.area:
-                self.area.queue_draw()
-        except (OSError, ValueError):
-            pass
-
-    def read_frame(self):
-        w, h = int(self.state.get("w", 0)), int(self.state.get("h", 0))
-        p = os.path.join(self.dir, "frame.raw")
-        if w <= 0 or h <= 0:
-            return False
-        try:
-            m = os.stat(p).st_mtime_ns
-            if m == self.frame_mtime:
-                return False
-            with open(p, "rb") as f:
-                data = bytearray(f.read())
-        except OSError:
-            return False
-        if len(data) != w * h * 4:
-            return False
-        self.frame_mtime = m
-        self.frames += 1
-        # BGRA little endian = cairo ARGB32 ; the camera has no transparency and
-        # the avatar's pixels are already multiplied by theirs.
-        self.surf = cairo.ImageSurface.create_for_data(
-            data, cairo.FORMAT_ARGB32, w, h, w * 4)
-        return True
-
-    def rect(self):
-        """Same corner and same share of the screen as on the stream."""
-        s = self.surf
-        if s is None or not self.sw:
-            return None
-        size = float(self.state.get("size", 25)) / 100
-        dw = max(32, int(self.sw * size))
-        dh = int(dw * s.get_height() / max(1, s.get_width()))
-        m = max(4, int(self.sh * 0.025))
-        pos = self.state.get("pos", "br")
-        x = m if pos.endswith("l") else self.sw - dw - m
-        # #18 : un avatar posé en bas touche le bord, comme sur le stream.
-        low = 0 if self.state.get("flush") else m
-        y = {"t": m, "m": (self.sh - dh) // 2}.get(pos[:1], self.sh - dh - low)
-        return x, y, dw, dh
 
     def on_draw(self, _w, cr):
         cr.set_operator(cairo.OPERATOR_SOURCE)
         cr.set_source_rgba(0, 0, 0, 0)
         cr.paint()
         cr.set_operator(cairo.OPERATOR_OVER)
-        r = self.rect()
-        if r is None or not self.state.get("visible", True):
-            return False
-        x, y, dw, dh = r
-        alpha = max(0.1, min(1.0, float(self.state.get("opacity", 0.8))))
-        cr.save()
-        cr.translate(x, y)
-        cr.scale(dw / self.surf.get_width(), dh / self.surf.get_height())
-        cr.set_source_surface(self.surf, 0, 0)
-        cr.get_source().set_filter(cairo.FILTER_BILINEAR)
-        cr.paint_with_alpha(alpha)
-        cr.restore()
-        if self.state.get("full"):
-            # BoneCast #24 : cadre rouge = la webcam est en plein écran à l'antenne.
-            b = max(3, int(self.sh * 0.005))
-            cr.set_source_rgba(0.93, 0.18, 0.22, 1)
-            cr.set_line_width(b)
-            cr.rectangle(x + b / 2, y + b / 2, dw - b, dh - b)
-            cr.stroke()
+        self.paint(cr)
         return False
 
     def tick(self):
@@ -831,7 +753,8 @@ class CamPreview:
         if now - self.last_log >= 10:
             self.last_log = now
             print(f"{self.frames} images affichées", flush=True)
-        self.read_state()
+        if self.read_state() and self.area:
+            self.area.queue_draw()
         if self.read_frame() and self.area:
             r = self.rect()
             if r:

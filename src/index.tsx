@@ -1635,6 +1635,7 @@ function WebcamSection() {
               rgOptions={[
                 { data: 100, label: t("webcam_zoom_off") }, { data: 125, label: "1.25×" },
                 { data: 150, label: "1.5×" }, { data: 200, label: "2×" },
+                { data: 250, label: "2.5×" }, { data: 300, label: "3×" },
               ]} onChange={(e: any) => push({ zoom: e.data })} />
           </PanelSectionRow>}
           <PanelSectionRow>

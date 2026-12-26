@@ -36,7 +36,7 @@ STALL_S = 5.0                 # caméra branchée mais muette : on la rouvre
 RETRY_S = 2.0
 REPEAT_S = 1.5 / FPS          # sans nouvelle image, on répète la dernière
 READY_S = 3.0                 # au-delà, le live démarre sans attendre la caméra
-ZOOMS = (100, 125, 150, 200)  # en % ; 100 = image entière
+ZOOMS = (100, 125, 150, 200, 250, 300)  # en % ; 100 = image entière
 
 
 def clean_zoom(z):

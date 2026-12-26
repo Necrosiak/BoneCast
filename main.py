@@ -1584,12 +1584,14 @@ class Plugin:
                 pass
             env.setdefault("DISPLAY", ":0")     # XWayland gamescope (over-game) ou KWin
             env["BONECAST_LIVE_BAR"] = cls._livebar_path()
+            env["BONECAST_CAM_VIEW"] = cls._cam_preview_dir()
             cls._overlay_proc = await create_subprocess_exec(
                 "/usr/bin/python3", str(script), *extra, "--state-dir", d,
                 env=env, stdout=PIPE, stderr=PIPE)
             cls._overlay_platform = platform
             create_task(stream_watcher(cls._overlay_proc.stdout, prefix="[overlay]"))
             create_task(stream_watcher(cls._overlay_proc.stderr, True, prefix="[overlay]"))
+            create_task(cls._chat_takes_cam_preview(cls._overlay_proc))
             logger.info(f"[overlay] démarré ({platform}: {channel})")
             # Un overlay qui meurt au démarrage (GTK/WebKit/X) laissait le QAM
             # afficher « activé » sans rien à l'écran (BoneCast #5) : on attend
@@ -1616,6 +1618,17 @@ class Plugin:
         except Exception as e:
             logger.warning(f"[overlay] start failed: {e!r}")
             return {"ok": False, "error": str(e)}
+
+    @classmethod
+    async def _chat_takes_cam_preview(cls, proc):
+        """L'aperçu de la webcam passe dans la fenêtre du chat, puis retrouve la
+        sienne quand le chat se ferme ou plante (#7)."""
+        try:
+            await cls._apply_cam_preview(cls._webcam_cfg())
+            await proc.wait()
+            await cls._apply_cam_preview(cls._webcam_cfg())
+        except Exception as e:
+            logger.warning(f"[campv] chat : {e!r}")
 
     # ── Nouveaux followers Twitch → overlay ────────────────────────────────
     # Les follows ne passent PAS par l'IRC (contrairement aux subs/raids/bits) :
@@ -2723,8 +2736,7 @@ class Plugin:
             cls._cam_full = was
             return {"ok": False, "error": "failed"}
         logger.info(f"[webcam] {'plein écran' if on else 'retour au jeu'}")
-        p = cls._cam_preview_proc
-        if p is not None and p.returncode is None:
+        if cls._cam_preview_size:
             cls._write_cam_preview_state(cls._webcam_cfg())     # cadre rouge de l'aperçu
         return {"ok": True, "full": on}
 
@@ -2891,6 +2903,16 @@ class Plugin:
         return str(Path(rt or f"/run/user/{os.getuid()}") / "bonecast-cam")
 
     @classmethod
+    def _cam_preview_wanted(cls, st):
+        return bool(cls._cam_preview_size and cls._stream_proc is not None
+                    and cls._stream_proc.returncode is None
+                    and st.get("preview") and st.get("on", True) and not cls._cam_lost)
+
+    @classmethod
+    def _chat_window_open(cls):
+        return cls._overlay_proc is not None and cls._overlay_proc.returncode is None
+
+    @classmethod
     def _write_cam_preview_state(cls, st):
         w, h = cls._cam_preview_size or (0, 0)
         d = Path(cls._cam_preview_dir())
@@ -2899,6 +2921,7 @@ class Plugin:
             tmp = d / "state.json.tmp"
             tmp.write_text(json_dumps({
                 "w": w, "h": h, "pos": st.get("pos", "br"),
+                "visible": cls._cam_preview_wanted(st),
                 "size": cls._avatar_pct or st.get("size", 25),
                 "flush": cls._avatar_pct is not None,
                 "full": bool(cls._cam_full and cls._cam_full_w),
@@ -2971,12 +2994,14 @@ class Plugin:
     @classmethod
     async def _apply_cam_preview(cls, st):
         """Réglages changés pendant le live : opacité appliquée à chaud,
-        aperçu affiché ou retiré sans toucher au stream."""
+        aperçu affiché ou retiré sans toucher au stream. gamescope n'affiche
+        qu'une fenêtre : si le chat est ouvert, c'est lui qui dessine l'aperçu
+        (#7), sinon l'aperçu a la sienne."""
         if not cls._cam_preview_size or cls._stream_proc is None \
                 or cls._stream_proc.returncode is not None:
             return
-        if st.get("preview") and st.get("on", True) and not cls._cam_lost:
-            cls._write_cam_preview_state(st)
+        cls._write_cam_preview_state(st)
+        if cls._cam_preview_wanted(st) and not cls._chat_window_open():
             await cls._start_cam_preview(st)
         else:
             await cls._stop_cam_preview()
@@ -3573,8 +3598,8 @@ class Plugin:
             cls._stream_audio_mon = mon
             if cls._cam_lost:
                 create_task(cls._webcam_sync())
-            elif cls._cam_preview_size and wc["preview"]:
-                await cls._start_cam_preview(wc)
+            else:
+                await cls._apply_cam_preview(wc)
             logger.info(f"[stream] démarré : {want}")
             cls._pad_refresh()                   # #30, #24 : raccourcis manette
             cls._livebar_refresh()               # #7 : pastille « en direct »
