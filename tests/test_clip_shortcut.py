@@ -145,6 +145,48 @@ class ClipShortcutTests(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(r["ok"])
         self.assertEqual((await self._set([34]))["error"], "unsupported")   # Guide
 
+    async def _capture(self, *changes):
+        task = asyncio.create_task(Plugin.capture_pad_chord())
+        await asyncio.sleep(0.01)
+        w = FakeWatcher.instances[-1]
+        for delay, held in changes:
+            await asyncio.sleep(delay)
+            w.on_change(frozenset(held))
+        return task, w
+
+    async def test_setting_a_shortcut_reads_the_controller_directly(self):
+        # #30 : L4/R4 d'une 8BitDo, que Steam ne transmet pas au menu
+        with patch.object(Plugin, "_CHORD_GRACE_S", 0.05):
+            task, w = await self._capture((0, {0}), (0.08, {0, 44}), (0, {44}),
+                                          (0, {44, 45}), (0, {45}), (0, set()))
+            r = await asyncio.wait_for(task, 1)
+        self.assertEqual(r, {"ok": True, "buttons": [44, 45]})   # sans le A du clic
+        self.assertTrue(w.closed)
+
+    async def test_setting_a_shortcut_can_stop_without_a_button(self):
+        task, w = await self._capture()
+        await Plugin.cancel_pad_chord()
+        self.assertEqual((await asyncio.wait_for(task, 1))["buttons"], [])
+        self.assertTrue(w.closed)
+        with patch.object(Plugin, "_CHORD_TIMEOUT_S", 0.02):
+            task, w = await self._capture()
+            self.assertEqual((await asyncio.wait_for(task, 1))["buttons"], [])
+        self.assertTrue(w.closed)
+        first, w1 = await self._capture()          # un nouveau réglage remplace l'ancien
+        second, w2 = await self._capture()
+        self.assertEqual((await asyncio.wait_for(first, 1))["buttons"], [])
+        self.assertTrue(w1.closed)
+        self.assertFalse(w2.closed)
+        await Plugin.cancel_pad_chord()
+        await second
+
+    async def test_default_corners_do_not_move_saved_ones(self):
+        c = await Plugin.get_config()
+        self.assertEqual((c["overlay"]["pos"], c["webcam"]["pos"]), ("tl", "mr"))   # #7
+        self.cfg.update(overlay={"pos": "tr"}, webcam={"on": True, "pos": "br"})
+        c = await Plugin.get_config()
+        self.assertEqual((c["overlay"]["pos"], c["webcam"]["pos"]), ("tr", "br"))
+
     def test_supported_buttons_match_frontend(self):
         ts = (ROOT / "src" / "clipShortcut.ts").read_text()
         ids = ts.split("SUPPORTED = new Set([", 1)[1].split("]", 1)[0]

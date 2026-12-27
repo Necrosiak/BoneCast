@@ -15,7 +15,7 @@ BoneCast is shaped by the people who report problems, test fixes and suggest ide
 
 - The webcam request ([#3](https://github.com/Necrosiak/BoneCast/issues/3), v0.7.0) and the webcam stutter tests ([#17](https://github.com/Necrosiak/BoneCast/issues/17), v0.8.10)
 - The camera zoom ([#38](https://github.com/Necrosiak/BoneCast/issues/38), v0.15.0) and its 2.5× and 3× levels (v0.16.0)
-- The live bar over the game ([#7](https://github.com/Necrosiak/BoneCast/issues/7), v0.12.0), its bug with the chat overlay (v0.15.1), and the webcam preview shown together with the chat (v0.16.0)
+- The live bar over the game ([#7](https://github.com/Necrosiak/BoneCast/issues/7), v0.12.0), its bug with the chat overlay (v0.15.1), the webcam preview shown together with the chat (v0.16.0), and the default positions and their names (v0.16.1)
 - The layout of the new menu (v0.9.10) and the chat overlay during any live ([#32](https://github.com/Necrosiak/BoneCast/issues/32), v0.9.9)
 - The slider report (v0.9.11; [#23](https://github.com/Necrosiak/BoneCast/issues/23), [#32](https://github.com/Necrosiak/BoneCast/issues/32), v0.10.0)
 - The frame shared by the expanded views ([Steamcord #146](https://github.com/Necrosiak/Steamcord/issues/146), v0.13.0)
@@ -35,7 +35,7 @@ BoneCast is shaped by the people who report problems, test fixes and suggest ide
 
 ## [@th3tricster](https://github.com/th3tricster)
 
-- The clip length and controller clip shortcut ideas ([#30](https://github.com/Necrosiak/BoneCast/issues/30), v0.8.13, v0.9.2, v0.9.5, v0.11.0)
+- The clip length and controller clip shortcut ideas ([#30](https://github.com/Necrosiak/BoneCast/issues/30), v0.8.13, v0.9.2, v0.9.5, v0.11.0, v0.16.1)
 - The stream alerts idea ([#28](https://github.com/Necrosiak/BoneCast/issues/28), v0.9.0, v0.9.4)
 - The reports and ideas in [#29](https://github.com/Necrosiak/BoneCast/issues/29) (v0.9.6, v0.9.7, v0.9.8, v0.10.0) and [#33](https://github.com/Necrosiak/BoneCast/issues/33) (v0.10.0)
 

@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.16.1 — 2026-12-27
+
+### Fixes
+
+- **L4 and R4 of the 8BitDo Ultimate 2C can be set as a shortcut.** Steam doesn't report these back buttons to BoneCast's menu, so "Set shortcut" never saw them, even though BoneCast could already read them during a live. The setting now also reads the controller directly, only while it waits for your buttons. This works over Bluetooth or a cable; with the 2.4 GHz dongle, these buttons don't seem to have a code of their own ([#30](https://github.com/Necrosiak/BoneCast/issues/30)).
+
+### Changes
+
+- **Better default positions.** The chat overlay now starts at the top left and the webcam at the middle right, so the chat, the webcam and the live bar don't overlap. Positions you already saved don't move. If you use the chat overlay but never changed any of its settings, it moves to the top left ([#7](https://github.com/Necrosiak/BoneCast/issues/7)).
+- The live bar positions are now called "Top-middle" and "Bottom-middle", like the other position names ([#7](https://github.com/Necrosiak/BoneCast/issues/7)).
+
+Validation: Python and JavaScript tests pass, with new tests for the shortcut and the default positions; the type check and the build pass. On Linux, with Steam running, a virtual controller with the 8BitDo's identifiers had its L4 and R4 buttons read while setting a shortcut. Not tested: a real 8BitDo controller, the menu on a console, a real live.
+
 ## 0.16.0 — 2026-12-26
 
 ### New

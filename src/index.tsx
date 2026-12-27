@@ -31,7 +31,7 @@ import { HEALTH_COLORS, activePlatform, healthLevel, statusCells } from "./liveS
 import { ExpandedFrame, ExpandedSection } from "./ExpandedFrame";
 import { menuEntryEnabled, patchMenu, setMenuEntryEnabled } from "./menuEntry";
 import { clearClickableNotifications, notifyClickable } from "./clickableNotify";
-import { buttonsLabel, captureChord, SUPPORTED as PAD_SUPPORTED } from "./clipShortcut";
+import { buttonsLabel, captureChord, captureEither, SUPPORTED as PAD_SUPPORTED } from "./clipShortcut";
 
 const B = DialogButton as any;
 const EyeIcon = () => <svg viewBox="0 0 24 24" width="13" height="13" fill="none"
@@ -112,7 +112,10 @@ function ShortcutSetting({ label, desc, buttons, color, save }: {
           <div style={{ flex: 1, minWidth: 0 }}>
             <ActionCard color={color} disabled={capturing} onClick={async () => {
               setMsg(""); setCapturing(true);
-              const ids = await captureChord().promise;
+              const ids = await captureEither(captureChord(), {
+                promise: call<[], any>("capture_pad_chord").then((r) => r?.buttons || []).catch(() => []),
+                cancel: () => { call<[], any>("cancel_pad_chord").catch(() => {}); },
+              });
               setCapturing(false);
               if (!ids) { setMsg(t("clip_shortcut_timeout")); return; }
               if (ids.length > 4 || ids.some((b) => !PAD_SUPPORTED.has(b))) {
@@ -1120,7 +1123,7 @@ function ChatSection({ platform }: { platform: "twitch" | "youtube" }) {
   const [channelInput, setChannelInput] = useState("");
   const [channelSet, setChannelSet] = useState("");
   const [overlayOn, setOverlayOn] = useState(false);
-  const [ov, setOv] = useState<any>({ opacity: 62, fontSize: 13, width: 360, height: 460, pos: "tr", badges: true, thirdParty: true });
+  const [ov, setOv] = useState<any>({ opacity: 62, fontSize: 13, width: 360, height: 460, pos: "tl", badges: true, thirdParty: true });
   const [chatInput, setChatInput] = useState("");
   const [chatMsg, setChatMsg] = useState("");
   const [chatBusy, setChatBusy] = useState(false);
@@ -1570,7 +1573,7 @@ function StreamSettings({ platform }: { platform: StreamPlatform }) {
 // Webcam : un seul réglage pour Twitch, YouTube et RTMP (BoneCast #3).
 function WebcamSection() {
   const [cam, setCam] = useState<{ found: boolean; name: string } | null>(null);
-  const [w, setW] = useState<any>({ on: false, pos: "br", size: 25, zoom: 100, preview: true, opacity: 0.8,
+  const [w, setW] = useState<any>({ on: false, pos: "mr", size: 25, zoom: 100, preview: true, opacity: 0.8,
     full: false, full_start: false, full_buttons: [] });
   useEffect(() => {
     call<[], any>("get_webcam").then((c: any) => {

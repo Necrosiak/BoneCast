@@ -85,3 +85,29 @@ export function captureChord(timeoutMs = 10000): { promise: Promise<number[] | n
   });
   return { promise, cancel: () => finish(null) };
 }
+
+type Capture = { promise: Promise<number[] | null>; cancel: () => void };
+
+// Steam et la lecture directe de la manette (backend) écoutent le même accord.
+// La lecture directe ne l'emporte que si elle voit des boutons que Steam ne
+// transmet pas : palettes L4/R4 de la 8BitDo Ultimate 2C (#30).
+export function pickChord(steam: number[] | null, direct: number[] | null): number[] | null {
+  if (!direct?.length) return steam?.length ? steam : null;
+  if (!steam?.length || steam.some((b) => !SUPPORTED.has(b))) return direct;
+  return steam.every((b) => direct.includes(b)) ? direct : steam;
+}
+
+export async function captureEither(steam: Capture, direct: Capture, waitMs = 300): Promise<number[] | null> {
+  let s: number[] | null = null;
+  let d: number[] | null = null;
+  const ps = steam.promise.then((v) => { s = v; return v; });
+  const pd = direct.promise.then((v) => { d = v; return v; });
+  // Une source muette ou indisponible ne met pas fin à l'attente de l'autre.
+  const answered = (p: Promise<number[] | null>) =>
+    new Promise<void>((ok) => { p.then((v) => { if (v?.length) ok(); }); });
+  await Promise.race([answered(ps), answered(pd), Promise.all([ps, pd])]);
+  await Promise.race([Promise.all([ps, pd]), new Promise((ok) => setTimeout(ok, waitMs))]);
+  steam.cancel();
+  direct.cancel();
+  return pickChord(s, d);
+}

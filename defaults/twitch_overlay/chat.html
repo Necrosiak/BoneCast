@@ -107,7 +107,7 @@
 const Q = new URLSearchParams(location.search);
 const CFG = Object.assign({
   channel: Q.get("channel") || "twitch",
-  opacity: 62, fontSize: 13, width: 360, height: 460, pos: "tr",
+  opacity: 62, fontSize: 13, width: 360, height: 460, pos: "tl",
   badges: true, thirdParty: true, border: true, lang: Q.get("lang") || "en",
 }, (window.OVERLAY_CFG || {}));
 // Textes de l'overlay dans la langue du QAM (#14) : overlay_i18n.json, chargé

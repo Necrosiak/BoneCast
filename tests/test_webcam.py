@@ -55,7 +55,7 @@ class WebcamTests(unittest.TestCase):
 
     def test_defaults_keep_webcam_off(self):
         self.assertFalse(Plugin._WEBCAM_DEFAULTS["on"])
-        self.assertEqual(Plugin._WEBCAM_DEFAULTS["pos"], "br")
+        self.assertEqual(Plugin._WEBCAM_DEFAULTS["pos"], "mr")
         self.assertNotIn("webcam", Plugin._STREAM_DEFAULTS)
 
 

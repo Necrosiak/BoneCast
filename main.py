@@ -213,7 +213,7 @@ class Plugin:
     _stream_alert_seq = 0
     _TWITCH_INGEST = "rtmp://ingest.global-contribute.live-video.net/app"
     _OVERLAY_DEFAULTS = {"opacity": 62, "fontSize": 13, "width": 360,
-                         "height": 460, "pos": "tr", "badges": True, "thirdParty": True,
+                         "height": 460, "pos": "tl", "badges": True, "thirdParty": True,
                          "withLive": False, "border": True, "outline": 0}
     _OVERLAY_POS = ("tl", "tr", "bl", "br", "left", "right")   # left/right = barre (#14)
     _UI_LOCALES = ("en", "fr", "de", "es", "it", "pt", "nl", "pl", "ru", "zh-CN", "zh-TW", "ja", "ko")
@@ -240,7 +240,7 @@ class Plugin:
     _DENOISE = {"light": "highpass=f=80,afftdn=nr=12:nf=-50",
                 "strong": "highpass=f=80,afftdn=nr=20:nf=-45"}
     # Webcam : réglage de l'appareil, commun à Twitch, YouTube et RTMP.
-    _WEBCAM_DEFAULTS = {"on": False, "pos": "br", "size": 25,
+    _WEBCAM_DEFAULTS = {"on": False, "pos": "mr", "size": 25,
                         "preview": True, "opacity": 0.8,
                         # #24 : bascule webcam plein écran / jeu pendant le live
                         "full": False, "full_start": False, "full_buttons": [],
@@ -1344,6 +1344,60 @@ class Plugin:
         if any(b not in supported for b in buttons):
             return "unsupported"
         return "taken" if buttons and buttons == sorted(other) else ""
+
+    # Réglage d'un raccourci : Steam ne transmet pas au menu les palettes de
+    # certaines manettes (#30, 8BitDo Ultimate 2C). On lit donc aussi les
+    # manettes en direct, seulement le temps du réglage.
+    _CHORD_GRACE_S = 0.25          # le A qui a cliqué « Définir » ne compte pas
+    _CHORD_TIMEOUT_S = 10
+    _chord_fut = None
+
+    @classmethod
+    async def capture_pad_chord(cls):
+        """Boutons du prochain accord, une fois tous relâchés ; [] sinon."""
+        from asyncio import TimeoutError as AioTimeout, get_running_loop, wait_for
+        cls._cancel_chord()
+        loop = get_running_loop()
+        fut = cls._chord_fut = loop.create_future()
+        start, pre, acc = loop.time(), set(), set()
+
+        def on_change(held):
+            if loop.time() - start < cls._CHORD_GRACE_S:
+                pre.update(held)
+            pre.intersection_update(held)
+            acc.update(held - pre)
+            if acc and not held and not fut.done():
+                fut.set_result(sorted(acc))
+
+        watcher = None
+        try:
+            pw = _load_overlay_module("pad_watch")
+            watcher = pw.HidControllerWatcher(loop, on_change, log=logger.info)
+            watcher.rescan()
+            ids = await wait_for(fut, cls._CHORD_TIMEOUT_S)
+            logger.info(f"[pad] réglage du raccourci : {len(ids)} bouton(s) lus en direct")
+            return {"ok": True, "buttons": ids}
+        except AioTimeout:
+            return {"ok": True, "buttons": []}
+        except Exception as e:
+            logger.warning(f"[pad] réglage du raccourci : {e!r}")
+            return {"ok": False, "buttons": []}
+        finally:
+            if watcher is not None:
+                watcher.close()
+            if cls._chord_fut is fut:
+                cls._chord_fut = None
+
+    @classmethod
+    def _cancel_chord(cls):
+        fut, cls._chord_fut = cls._chord_fut, None
+        if fut is not None and not fut.done():
+            fut.set_result([])
+
+    @classmethod
+    async def cancel_pad_chord(cls):
+        cls._cancel_chord()
+        return {"ok": True}
 
     @classmethod
     def _pad_wanted(cls):
@@ -4900,6 +4954,7 @@ class Plugin:
     @classmethod
     async def _unload(cls):
         try:                                     # #30 : fermer les nœuds manette
+            cls._cancel_chord()
             if cls._pad_watcher is not None:
                 cls._pad_watcher.close()
                 cls._pad_watcher = None
