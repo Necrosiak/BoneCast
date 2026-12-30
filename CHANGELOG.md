@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.17.0 — 2026-12-30
+
+### Fixes
+
+- **Viewers no longer see your overlays with recent gamescope versions.** Since 3.17.2, gamescope draws the chat overlay, the live bar and the webcam preview into its screen capture, so they went out on the stream. With those versions, BoneCast now asks gamescope for the game alone. The Steam menu opened over a game is not streamed either. With older versions, nothing changes. If it causes a problem, starting Steam with `BONECAST_GAME_ONLY=0` in its environment brings back the previous capture ([#40](https://github.com/Necrosiak/BoneCast/issues/40)).
+
+### New
+
+- **Save logs to Downloads**, in the Config tab: one text file to attach when you report a problem. Links, keys, addresses and the names of your accounts are removed. Please still check it before sharing ([Steamcord #156](https://github.com/Necrosiak/Steamcord/issues/156)).
+
+Validation: Python and JavaScript tests pass, with new ones for both. On a BC-250 with gamescope 3.17.0, the new capture was turned on by hand: a real game at 28 new pictures per second out of 30, game and Steam home switching by themselves, the quick access menu open over the game and absent from the picture, no gamescope crash. Not tested: gamescope 3.17.2 or later, a real live with this capture, SteamOS.
+
 ## 0.16.1 — 2026-12-27
 
 ### Fixes

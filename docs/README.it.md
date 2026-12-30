@@ -43,7 +43,7 @@ Un plugin [Decky Loader](https://github.com/SteamDeckHomebrew/decky-loader) per 
 
 ## Bug e idee
 
-Aprite una [issue](https://github.com/Necrosiak/BoneCast/issues), anche per un dettaglio. Aiutano soprattutto la versione del plugin, il vostro sistema e i log (`~/homebrew/logs/BoneCast/`).
+Aprite una [issue](https://github.com/Necrosiak/BoneCast/issues), anche per un dettaglio. Aiutano soprattutto la versione del plugin, il vostro sistema e i log (**Salva i registri in Download** nelle impostazioni, o `~/homebrew/logs/BoneCast/`).
 
 ---
 

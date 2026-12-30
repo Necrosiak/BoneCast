@@ -1,4 +1,9 @@
 export default {
+  "logs_title": "도움말",
+  "logs_save": "로그를 다운로드 폴더에 저장",
+  "logs_desc": "문제를 신고할 때 첨부할 텍스트 파일입니다. 링크, 키, 주소, 알려진 이름은 제거되지만 공유하기 전에 확인하세요.",
+  "logs_saved": "저장됨: {path}",
+  "logs_failed": "로그를 저장할 수 없습니다.",
   "sec_menu": "Steam 메뉴",
   "tts_title": "채팅 읽어 주기",
   "tts_on": "채팅을 소리 내어 읽기",

@@ -4898,6 +4898,38 @@ class Plugin:
         return await updater.check()
 
     @classmethod
+    async def save_logs(cls):
+        """Steamcord #156: the latest logs in Downloads, without anything private."""
+        import asyncio
+        import re
+        from subprocess import run
+        import decky  # type: ignore
+
+        def private(value, key=""):
+            """Accounts, channels, addresses and keys of the settings."""
+            if isinstance(value, dict):
+                return [v for k, item in value.items() for v in private(item, str(k).lower())]
+            if isinstance(value, list):
+                return [v for item in value for v in private(item, key)]
+            return [value] if isinstance(value, str) and re.search(
+                r"login|channel|title|token|key|secret|url|user|account|email", key) else []
+
+        def work():
+            r = run(["xdg-user-dir", "DOWNLOAD"], capture_output=True, text=True, timeout=5)
+            folder = r.stdout.strip()
+            if r.returncode or not folder or folder == os.path.expanduser("~"):
+                folder = os.path.expanduser("~/Downloads")
+            return _load_overlay_module("log_export").save(
+                "BoneCast", version, decky.DECKY_PLUGIN_LOG_DIR, folder, private(cls._load_cfg()))
+        try:
+            version = await cls.get_version()
+            path = await asyncio.to_thread(work)
+        except Exception as e:
+            logger.warning(f"[logs] not saved: {e!r}")
+            return {"ok": False}
+        return {"ok": True, "path": path}
+
+    @classmethod
     async def get_version(cls):
         return updater.get_current_version() if updater else "0.0.0"
 

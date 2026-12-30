@@ -1,4 +1,9 @@
 export default {
+  "logs_title": "帮助",
+  "logs_save": "将日志保存到“下载”",
+  "logs_desc": "报告问题时可附上的一个文本文件。链接、密钥、地址和已知名称会被移除，但分享前请先检查。",
+  "logs_saved": "已保存：{path}",
+  "logs_failed": "无法保存日志。",
   "sec_menu": "Steam 菜单",
   "tts_title": "朗读聊天",
   "tts_on": "朗读聊天消息",

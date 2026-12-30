@@ -1966,6 +1966,31 @@ function AccountsSection() {
   );
 }
 
+// Steamcord #156: one file to attach to an issue, in the Downloads folder.
+function LogsSection() {
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState("");
+  const save = async () => {
+    if (busy) return;
+    setBusy(true); setResult("");
+    try {
+      const r = await call<[], any>("save_logs");
+      setResult(r?.ok ? t("logs_saved", { path: r.path }) : t("logs_failed"));
+    } catch { setResult(t("logs_failed")); }
+    setBusy(false);
+  };
+  return (
+    <PanelSection title={t("logs_title")} icon={<IcSave />}>
+      <PanelSectionRow>
+        <ActionCard color={TWITCH} onClick={save}><IcSave /> {t("logs_save")}</ActionCard>
+      </PanelSectionRow>
+      <PanelSectionRow>
+        <div role="status" style={{ fontSize: 11, opacity: 0.8, lineHeight: 1.4, overflowWrap: "anywhere" }}>{result || t("logs_desc")}</div>
+      </PanelSectionRow>
+    </PanelSection>
+  );
+}
+
 // À propos (bas de l'onglet Config, comme Steamcord).
 function AboutSection() {
   const [version, setVersion] = useState("");
@@ -2018,6 +2043,7 @@ function ConfigSection({ expanded }: { expanded?: boolean }) {
       <MenuEntrySection />
       <AccountsSection />
       <UpdaterSection />
+      <LogsSection />
       <AboutSection />
     </>
   );

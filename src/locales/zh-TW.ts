@@ -1,4 +1,9 @@
 export default {
+  "logs_title": "說明",
+  "logs_save": "將記錄儲存到「下載」",
+  "logs_desc": "回報問題時可附上的一個文字檔。連結、金鑰、位址和已知名稱會被移除，但分享前請先檢查。",
+  "logs_saved": "已儲存：{path}",
+  "logs_failed": "無法儲存記錄。",
   "sec_menu": "Steam 選單",
   "tts_title": "朗讀聊天",
   "tts_on": "朗讀聊天訊息",

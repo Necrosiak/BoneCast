@@ -54,6 +54,14 @@ log = logging.getLogger("screencam")
 require_version("Gst", "1.0")
 from gi.repository import Gst, GLib  # type: ignore
 
+# BoneCast #40: with a recent gamescope, capture the game alone (see game_capture.py).
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "twitch_overlay"))
+try:
+    import game_capture
+except ImportError as e:
+    game_capture = None
+    log.warning(f"game-only capture unavailable: {e!r}")
+
 DEVICE = "/dev/video42"
 # Discord/Chromium aime un format simple et borné. YUY2 720p30 = sûr.
 WIDTH, HEIGHT = 1280, 720   # mode webcam virtuelle : toujours 720p ; en mode tuyau, voir --size
@@ -129,7 +137,7 @@ def open_device_out():
 # ── Sortie tuyau + écran pause (mode --stdout) ─────────────────────────────
 _write_lock = threading.Lock()   # une image entière à la fois (pause vs capture)
 BRB = {"on": False, "frame": None}
-CUR = {"pipe": None}             # pipeline de capture en cours (pour l'arrêt propre)
+CUR = {"pipe": None, "game": None}  # capture en cours (pour l'arrêt propre)
 _exiting = threading.Event()
 
 # ── Chien de garde de la capture ───────────────────────────────────────────
@@ -156,6 +164,10 @@ CAP = {"live": False, "gen": 0, "loop": None, "node": None, "backend": None,
 _cap_lock = threading.Lock()
 RESTART = threading.Event()   # posé par le chien de garde, lu par la boucle principale
 RESTART_HINT = {"node": None}  # node déjà trouvé par le chien de garde (évite un 2e pw-dump)
+NODE_SERIAL = {}               # id de node → numéro de série PipeWire (seul accepté comme cible par un client)
+# Game-only capture (#40). `app`: the application on screen, kept when gamescope
+# names none, so that a switch never shows the overlays for a moment.
+GAME = {"on": False, "app": 0}
 NODE_STATE = {}                # id de node → état PipeWire vu au dernier pw-dump (diagnostic)
 
 
@@ -177,6 +189,8 @@ def graceful_exit(reason):
     stop_brb_video()
     pipe = CUR["pipe"]
     try:
+        if CUR["game"] is not None:
+            CUR["game"].close()
         if pipe is not None:
             pipe.set_state(Gst.State.PAUSED)
             pipe.get_state(1 * Gst.SECOND)
@@ -693,6 +707,7 @@ def find_screen_node():
         if "video/source" in mc.lower() or "gamescope" in blob or "screen" in blob or "video/output" in mc.lower():
             vids.append((n.get("id"), name, mc))
             NODE_STATE[str(n.get("id"))] = (n.get("info", {}) or {}).get("state")
+            NODE_SERIAL[str(n.get("id"))] = p.get("object.serial")
     if vids:
         log.info(f"nodes vidéo candidats: {vids}")
     for nid, name, mc in vids:
@@ -817,9 +832,66 @@ def follow_crop_16_9(pipe):
     crop.get_static_pad("sink").add_probe(Gst.PadProbeType.EVENT_DOWNSTREAM, on_caps)
 
 
+def start_focus_watch():
+    """Follow the game on screen (#40). False: capture everything, as before."""
+    if game_capture is None or not STDOUT_MODE or not game_capture.overlays_in_capture():
+        return False
+    try:
+        focused = game_capture.FocusedApp()
+    except Exception as e:
+        log.warning(f"game-only capture: no focused app ({e!r})")
+        return False
+    GAME.update(on=True, app=focused.read() or game_capture.STEAM)
+
+    def run():
+        while not _exiting.is_set():
+            time.sleep(0.25)
+            app = focused.read()
+            if not app or app == GAME["app"]:
+                continue
+            log.info(f"application à l'écran : {GAME['app']} → {app}")
+            GAME["app"] = app
+            capture = CUR["game"]
+            if capture is not None:
+                capture.show(app)
+            else:                            # captured another way since a failure: try again
+                with _cap_lock:
+                    gen, plain = CAP["gen"], CAP["backend"] == "pipewire"
+                if plain:
+                    request_restart(gen, "autre application à l'écran", None)
+    threading.Thread(target=run, daemon=True).start()
+    log.info(f"capture du jeu seul (application {GAME['app']})")
+    return True
+
+
+def open_game_capture(pipe, node, on_error):
+    """Feed the pipeline (appsrc) with the pictures of the game alone."""
+    src = pipe.get_by_name("capsrc")
+    state = {"size": None}
+
+    def on_frame(data, width, height, stride):
+        if stride != width * 4:
+            data = b"".join(data[y * stride:y * stride + width * 4] for y in range(height))
+        if state["size"] != (width, height):
+            state["size"] = (width, height)
+            src.set_property("caps", Gst.Caps.from_string(
+                f"video/x-raw,format=BGRx,width={width},height={height},framerate=0/1"))
+        # Converting falls behind: skip this picture rather than fill the memory.
+        if src.get_property("current-level-bytes") < 2 * len(data):
+            src.emit("push-buffer", Gst.Buffer.new_wrapped(data))
+
+    capture = game_capture.GameCapture(NODE_SERIAL.get(str(node)) or node, GAME["app"], on_frame,
+                                       on_error, lambda text: log.info(f"jeu seul : {text}"), FPS)
+    CUR["game"] = capture
+    capture.show(GAME["app"])               # changed while it was opening
+    return capture
+
+
 def build_pipeline(backend, node=None, display=None):
-    """backend = 'pipewire' (node gamescope) | 'ximagesrc' (X nested :1)."""
-    if backend == "ximagesrc":
+    """backend = 'game' (le jeu seul, #40) | 'pipewire' (node gamescope) | 'ximagesrc' (X nested :1)."""
+    if backend == "game":
+        src = "appsrc is-live=true format=time max-bytes=0 do-timestamp=true"
+    elif backend == "ximagesrc":
         src = (f"ximagesrc display-name={display} use-damage=0 "
                f"show-pointer=false do-timestamp=true")
     else:
@@ -997,7 +1069,7 @@ def run_backend(backend, node, display):
     ok = {"value": True}
     pipe = build_pipeline(backend, node=node, display=display)
     watch_source_rate(pipe)
-    CUR["pipe"] = pipe
+    CUR["pipe"], CUR["game"] = pipe, None
     with _cap_lock:
         CAP.update(live=True, gen=CAP["gen"] + 1, loop=loop, node=node,
                    backend=backend, start=time.monotonic(),
@@ -1182,6 +1254,19 @@ def run_backend(backend, node, display):
         add_timeout(2000, write_preview)
 
     ret = pipe.set_state(Gst.State.PLAYING)
+    if backend == "game":
+        def on_game_error(text):
+            log.warning(f"capture du jeu seul interrompue : {text}")
+            # It worked: the source went away, find it again. It never did: another way.
+            if not (CAP["count"] and request_restart(CAP["gen"], text)):
+                ok["value"] = False
+                GLib.idle_add(loop.quit)     # may come before loop.run()
+        try:
+            open_game_capture(pipe, node, on_game_error)
+        except Exception as e:
+            log.warning(f"capture du jeu seul impossible : {e!r}")
+            ok["value"] = False
+            GLib.idle_add(loop.quit)
     log.info(f"set_state(PLAYING) → {ret} (backend={backend}, device={DEVICE}, node={node}, display={display})")
     try:
         loop.run()
@@ -1198,6 +1283,9 @@ def run_backend(backend, node, display):
                 pass
         with _cap_lock:
             CAP["live"] = False
+        capture, CUR["game"] = CUR["game"], None
+        if capture is not None:
+            capture.close()
         # Pause → fin de l'image en cours → NULL (cf. graceful_exit), et jamais
         # bloquant : un pipewiresrc figé ne doit pas figer la relance.
         teardown(pipe)
@@ -1229,6 +1317,8 @@ def pick_strategies(hint=None):
     node = hint or find_screen_node()
     display = find_x_display()
     strategies = []
+    if node and GAME["on"]:
+        strategies.append(("game", node, None))
     if node:
         strategies.append(("pipewire", node, None))
     strategies.append(("pipewire", None, None))
@@ -1242,6 +1332,7 @@ def main():
         start_metronome()
     Gst.init(None)
     start_watchdog()
+    start_focus_watch()
 
     # Au démarrage, le node gamescope peut tarder : attente courte (~30 s).
     for _ in range(15):
